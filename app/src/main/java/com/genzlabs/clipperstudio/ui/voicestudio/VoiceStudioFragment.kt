@@ -149,8 +149,14 @@ class VoiceStudioFragment : Fragment() {
         val preset = StudioCatalog.VOICE_PRESETS[binding.spVoicePreset.selectedItemPosition]
         viewLifecycleOwner.lifecycleScope.launch {
             val arr = JSONArray()
+            var skippedNoAudio = 0
             selectedUris.forEachIndexed { idx, uri ->
+                runCatching { requireContext().contentResolver.takePersistableUriPermission(uri, android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION) }
                 val meta = mediaProbe.probe(uri)
+                if (!meta.hasAudio) {
+                    skippedNoAudio += 1
+                    return@forEachIndexed
+                }
                 arr.put(
                     JSONObject()
                         .put("index", idx + 1)
@@ -159,6 +165,10 @@ class VoiceStudioFragment : Fragment() {
                         .put("durationMs", (meta.durationSec * 1000).toLong().coerceAtLeast(1000L))
                         .put("status", "queued"),
                 )
+            }
+            if (arr.length() == 0) {
+                toast("None of the selected videos have an audio track.")
+                return@launch
             }
             val batch = VoiceBatchEntity(
                 id = UUID.randomUUID().toString(),
@@ -173,7 +183,8 @@ class VoiceStudioFragment : Fragment() {
                     .setInputData(workDataOf("batch_id" to batch.id))
                     .build(),
             )
-            toast("Queued ${selectedUris.size} video(s) for voice transformation.")
+            val note = if (skippedNoAudio > 0) " (skipped $skippedNoAudio silent video(s))" else ""
+            toast("Queued ${arr.length()} video(s) for voice transformation.$note")
         }
     }
 

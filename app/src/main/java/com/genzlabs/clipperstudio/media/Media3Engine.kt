@@ -19,6 +19,7 @@ import androidx.media3.common.util.UnstableApi
 import androidx.media3.effect.BitmapOverlay
 import androidx.media3.effect.OverlayEffect
 import androidx.media3.effect.Presentation
+import com.google.common.collect.ImmutableList
 import androidx.media3.transformer.Composition
 import androidx.media3.transformer.EditedMediaItem
 import androidx.media3.transformer.EditedMediaItemSequence
@@ -193,7 +194,7 @@ class Media3Engine @Inject constructor(
             overlays.add(BitmapOverlay.createStaticBitmapOverlay(bmp))
         }
         if (overlays.isNotEmpty()) {
-            videoEffects.add(OverlayEffect(overlays))
+            videoEffects.add(OverlayEffect(ImmutableList.copyOf(overlays)))
         }
 
         val audioProcessors = mutableListOf<AudioProcessor>()

@@ -10,7 +10,7 @@ import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.core.content.ContextCompat
 import androidx.fragment.app.DialogFragment
-import androidx.navigation.fragment.findNavController
+import androidx.navigation.fragment.NavHostFragment
 import com.genzlabs.clipperstudio.R
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 
@@ -50,7 +50,8 @@ class QuickJumpDialogFragment : DialogFragment() {
                     setPadding(16, 20, 16, 20)
                     setTextColor(ContextCompat.getColor(context, R.color.cs_text_primary))
                     setOnClickListener {
-                        findNavController().navigate(destId)
+                        val navHost = requireActivity().supportFragmentManager.findFragmentById(R.id.navHost) as? NavHostFragment
+                        navHost?.navController?.navigate(destId)
                         dismiss()
                     }
                 }

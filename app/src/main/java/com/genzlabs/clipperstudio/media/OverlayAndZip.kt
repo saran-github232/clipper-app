@@ -9,6 +9,9 @@ import android.graphics.RectF
 import android.graphics.Typeface
 import android.net.Uri
 import android.os.StatFs
+import android.text.Layout
+import android.text.StaticLayout
+import android.text.TextPaint
 import com.genzlabs.clipperstudio.domain.model.MotionTemplate
 import com.genzlabs.clipperstudio.domain.model.TextOverlayLayer
 import dagger.hilt.android.qualifiers.ApplicationContext
@@ -23,8 +26,8 @@ import javax.inject.Singleton
 import kotlin.math.max
 
 /**
- * Generates transparent PNG Bitmaps for PART N above-frame badges, SRT cues,
- * timed text/emoji layers, and local Motion Template cards.
+ * Generates crisp, never-clipped transparent PNG Bitmaps for PART N above-frame badges,
+ * timed text/emoji layers, and multi-line Motion Template cards using StaticLayout.
  */
 @Singleton
 class OverlayRenderer @Inject constructor(
@@ -38,29 +41,41 @@ class OverlayRenderer @Inject constructor(
         textColorHex: String = "#FFFFFF",
         bgColorHex: String = "#111827",
     ): Bitmap {
-        val bmp = Bitmap.createBitmap(max(2, width), max(2, height), Bitmap.Config.ARGB_8888)
+        val safeW = max(2, width)
+        val safeH = max(2, height)
+        val bmp = Bitmap.createBitmap(safeW, safeH, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(bmp)
         val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = runCatching { Color.parseColor(textColorHex) }.getOrDefault(Color.WHITE)
-            textSize = max(24f, minOf(width, height) * 0.055f)
+            textSize = max(24f, minOf(safeW, safeH) * 0.055f)
             typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
             textAlign = Paint.Align.CENTER
         }
-        val textW = paint.measureText(label)
+        val maxTextW = safeW * 0.80f
+        var measured = paint.measureText(label)
+        while (measured > maxTextW && paint.textSize > 18f) {
+            paint.textSize -= 2f
+            measured = paint.measureText(label)
+        }
         val fm = paint.fontMetrics
         val textH = fm.descent - fm.ascent
         val padX = paint.textSize * 0.6f
         val padY = paint.textSize * 0.32f
-        val cx = width / 2f
+        val cx = safeW / 2f
         val cy = when (position) {
-            "bottom" -> height * 0.88f
-            "top" -> height * 0.09f
-            else -> height * 0.075f
+            "bottom" -> safeH * 0.88f
+            "top" -> safeH * 0.09f
+            else -> safeH * 0.075f
         }
-        val rect = RectF(cx - textW / 2f - padX, cy - textH / 2f - padY, cx + textW / 2f + padX, cy + textH / 2f + padY)
+        val rect = RectF(
+            (cx - measured / 2f - padX).coerceAtLeast(12f),
+            cy - textH / 2f - padY,
+            (cx + measured / 2f + padX).coerceAtMost(safeW - 12f),
+            cy + textH / 2f + padY,
+        )
         val bgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = runCatching { Color.parseColor(bgColorHex) }.getOrDefault(Color.parseColor("#111827"))
-            alpha = 210
+            alpha = 215
         }
         canvas.drawRoundRect(rect, rect.height() / 2f, rect.height() / 2f, bgPaint)
         canvas.drawText(label, cx, cy - (fm.ascent + fm.descent) / 2f, paint)
@@ -68,7 +83,9 @@ class OverlayRenderer @Inject constructor(
     }
 
     fun renderTextLayerBitmap(width: Int, height: Int, layer: TextOverlayLayer): Bitmap {
-        val bmp = Bitmap.createBitmap(max(2, width), max(2, height), Bitmap.Config.ARGB_8888)
+        val safeW = max(2, width)
+        val safeH = max(2, height)
+        val bmp = Bitmap.createBitmap(safeW, safeH, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(bmp)
         val style = when {
             layer.bold && layer.italic -> Typeface.BOLD_ITALIC
@@ -81,26 +98,28 @@ class OverlayRenderer @Inject constructor(
             "Courier New" -> Typeface.MONOSPACE
             else -> Typeface.SANS_SERIF
         }
-        val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        val paint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
             color = runCatching { Color.parseColor(layer.colorHex) }.getOrDefault(Color.WHITE)
-            textSize = max(24f, layer.sizeSp * (width / 360f))
+            textSize = max(24f, layer.sizeSp * (safeW / 360f))
             typeface = Typeface.create(family, style)
-            textAlign = Paint.Align.CENTER
         }
-        val lines = layer.text.split("\n")
-        val fm = paint.fontMetrics
-        val lineH = (fm.descent - fm.ascent) * 1.18f
-        val startY = height * layer.yFraction - (lines.size - 1) * lineH / 2f
-        val cx = width * layer.xFraction
+        val wrapW = (safeW * 0.84f).toInt().coerceAtLeast(40)
+        val layout = StaticLayout.Builder.obtain(layer.text, 0, layer.text.length, paint, wrapW)
+            .setAlignment(Layout.Alignment.ALIGN_CENTER)
+            .setLineSpacing(6f, 1.12f)
+            .build()
+
+        val left = (safeW * layer.xFraction - wrapW / 2f).coerceIn(16f, (safeW - wrapW - 16f).coerceAtLeast(16f))
+        val top = (safeH * layer.yFraction - layout.height / 2f).coerceIn(16f, (safeH - layout.height - 16f).coerceAtLeast(16f))
+
         if (layer.showBox) {
-            val maxW = lines.maxOfOrNull { paint.measureText(it) } ?: 0f
-            val totalH = lines.size * lineH
-            val rect = RectF(cx - maxW / 2f - 24f, startY - lineH * 0.7f, cx + maxW / 2f + 24f, startY + totalH - lineH * 0.55f)
-            canvas.drawRoundRect(rect, 18f, 18f, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.argb(185, 0, 0, 0) })
+            val rect = RectF(left - 20f, top - 14f, left + wrapW + 20f, top + layout.height + 14f)
+            canvas.drawRoundRect(rect, 20f, 20f, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.argb(190, 0, 0, 0) })
         }
-        lines.forEachIndexed { idx, line ->
-            canvas.drawText(line, cx, startY + idx * lineH, paint)
-        }
+        canvas.save()
+        canvas.translate(left, top)
+        layout.draw(canvas)
+        canvas.restore()
         return bmp
     }
 
@@ -111,7 +130,9 @@ class OverlayRenderer @Inject constructor(
         title: String,
         subtitle: String,
     ): Bitmap {
-        val bmp = Bitmap.createBitmap(max(2, width), max(2, height), Bitmap.Config.ARGB_8888)
+        val safeW = max(2, width)
+        val safeH = max(2, height)
+        val bmp = Bitmap.createBitmap(safeW, safeH, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(bmp)
         val bg = runCatching { Color.parseColor(template.bgHex) }.getOrDefault(Color.parseColor("#090B0F"))
         val accent = runCatching { Color.parseColor(template.accentHex) }.getOrDefault(Color.parseColor("#34D399"))
@@ -124,27 +145,41 @@ class OverlayRenderer @Inject constructor(
             color = accent
             alpha = 70
         }
-        canvas.drawRoundRect(RectF(width * 0.06f, height * 0.06f, width * 0.94f, height * 0.94f), 40f, 40f, decorPaint)
+        canvas.drawRoundRect(RectF(safeW * 0.06f, safeH * 0.06f, safeW * 0.94f, safeH * 0.94f), 40f, 40f, decorPaint)
 
         val barPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = accent }
-        val barW = width * 0.24f
-        canvas.drawRoundRect(RectF(width / 2f - barW / 2f, height * 0.40f, width / 2f + barW / 2f, height * 0.40f + 12f), 99f, 99f, barPaint)
+        val barW = safeW * 0.24f
+        canvas.drawRoundRect(RectF(safeW / 2f - barW / 2f, safeH * 0.36f, safeW / 2f + barW / 2f, safeH * 0.36f + 12f), 99f, 99f, barPaint)
 
-        val titlePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        val wrapW = (safeW * 0.80f).toInt().coerceAtLeast(40)
+        val titlePaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
             color = fg
-            textSize = minOf(width, height) * 0.065f
+            textSize = minOf(safeW, safeH) * 0.062f
             typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
-            textAlign = Paint.Align.CENTER
         }
-        canvas.drawText(title.take(40), width / 2f, height * 0.49f, titlePaint)
+        val titleLayout = StaticLayout.Builder.obtain(title.take(60), 0, title.take(60).length, titlePaint, wrapW)
+            .setAlignment(Layout.Alignment.ALIGN_CENTER)
+            .build()
+        val titleTop = safeH * 0.41f
+        canvas.save()
+        canvas.translate((safeW - wrapW) / 2f, titleTop)
+        titleLayout.draw(canvas)
+        canvas.restore()
 
-        val subPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        val subText = subtitle.take(240)
+        val subPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
             color = fg
-            alpha = 200
-            textSize = minOf(width, height) * 0.036f
-            textAlign = Paint.Align.CENTER
+            alpha = 210
+            textSize = minOf(safeW, safeH) * 0.036f
         }
-        canvas.drawText(subtitle.take(90), width / 2f, height * 0.56f, subPaint)
+        val subLayout = StaticLayout.Builder.obtain(subText, 0, subText.length, subPaint, wrapW)
+            .setAlignment(Layout.Alignment.ALIGN_CENTER)
+            .setLineSpacing(8f, 1.2f)
+            .build()
+        canvas.save()
+        canvas.translate((safeW - wrapW) / 2f, titleTop + titleLayout.height + 36f)
+        subLayout.draw(canvas)
+        canvas.restore()
         return bmp
     }
 
@@ -155,8 +190,7 @@ class OverlayRenderer @Inject constructor(
     }
 
     fun freeBytes(dir: File = context.cacheDir): Long = runCatching {
-        val stat = StatFs(dir.absolutePath)
-        stat.availableBytes
+        StatFs(dir.absolutePath).availableBytes
     }.getOrDefault(0L)
 }
 

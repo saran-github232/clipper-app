@@ -110,8 +110,8 @@ class SettingsFragment : Fragment() {
         }
 
         binding.btnAdPrivacy.setOnClickListener {
-            adConsentManager.showPrivacyOptionsForm(requireActivity()) {
-                toast("Ad privacy preferences updated.")
+            adConsentManager.showPrivacyOptionsForm(requireActivity()) { msg ->
+                toast(msg)
             }
         }
 

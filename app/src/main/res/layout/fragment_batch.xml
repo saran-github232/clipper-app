@@ -355,6 +355,21 @@
                             android:textColor="@color/cs_text_primary" />
                     </com.google.android.material.textfield.TextInputLayout>
 
+                    <com.google.android.material.textfield.TextInputLayout
+                        style="@style/Widget.Clipper.TextInput"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="8dp"
+                        android:hint="Start number (optional, e.g. 1 or 5)">
+
+                        <com.google.android.material.textfield.TextInputEditText
+                            android:id="@+id/etLabelStart"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:inputType="number"
+                            android:textColor="@color/cs_text_primary" />
+                    </com.google.android.material.textfield.TextInputLayout>
+
                     <Spinner
                         android:id="@+id/spLabelMode"
                         android:layout_width="match_parent"

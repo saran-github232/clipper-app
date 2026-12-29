@@ -51,10 +51,14 @@ class AdConsentManager @Inject constructor(
         )
     }
 
-    fun showPrivacyOptionsForm(activity: Activity, onDismissed: () -> Unit = {}) {
-        UserMessagingPlatform.showPrivacyOptionsForm(activity) {
+    fun showPrivacyOptionsForm(activity: Activity, onDismissed: (message: String) -> Unit = {}) {
+        if (!isPrivacyOptionsRequired) {
+            onDismissed("Ad privacy options are not required in your region.")
+            return
+        }
+        UserMessagingPlatform.showPrivacyOptionsForm(activity) { error ->
             _canRequestAds.value = runCatching { consentInfo.canRequestAds() }.getOrDefault(false)
-            onDismissed()
+            onDismissed(error?.message ?: "Ad privacy preferences updated.")
         }
     }
 }

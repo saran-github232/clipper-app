@@ -3,6 +3,7 @@
     android:layout_width="match_parent"
     android:layout_height="match_parent"
     android:background="@color/cs_bg_canvas"
+    android:clipToPadding="false"
     android:fillViewport="true">
 
     <LinearLayout
@@ -46,11 +47,65 @@
                 android:textColor="@color/cs_text_primary" />
         </com.google.android.material.textfield.TextInputLayout>
 
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:orientation="horizontal">
+
+            <com.google.android.material.textfield.TextInputLayout
+                style="@style/Widget.Clipper.TextInput"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_marginEnd="6dp"
+                android:layout_weight="1"
+                android:hint="From (HH:MM:SS)">
+
+                <com.google.android.material.textfield.TextInputEditText
+                    android:id="@+id/etAgentFrom"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:fontFamily="monospace"
+                    android:text="00:00:00.000"
+                    android:textColor="@color/cs_text_primary"
+                    android:textSize="12sp" />
+            </com.google.android.material.textfield.TextInputLayout>
+
+            <com.google.android.material.textfield.TextInputLayout
+                style="@style/Widget.Clipper.TextInput"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="6dp"
+                android:layout_weight="1"
+                android:hint="To (blank = full)">
+
+                <com.google.android.material.textfield.TextInputEditText
+                    android:id="@+id/etAgentTo"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:fontFamily="monospace"
+                    android:textColor="@color/cs_text_primary"
+                    android:textSize="12sp" />
+            </com.google.android.material.textfield.TextInputLayout>
+        </LinearLayout>
+
         <Spinner
             android:id="@+id/spVideoType"
             android:layout_width="match_parent"
             android:layout_height="44dp"
             android:layout_marginTop="8dp" />
+
+        <Spinner
+            android:id="@+id/spAgentClipLength"
+            android:layout_width="match_parent"
+            android:layout_height="44dp"
+            android:layout_marginTop="6dp" />
+
+        <Spinner
+            android:id="@+id/spRemainderMode"
+            android:layout_width="match_parent"
+            android:layout_height="44dp"
+            android:layout_marginTop="6dp" />
 
         <com.google.android.material.checkbox.MaterialCheckBox
             android:id="@+id/cbDryRun"
@@ -68,12 +123,21 @@
             android:layout_marginTop="10dp"
             android:text="Analyze &amp; Run G0–G5 QA Gates" />
 
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/btnRenderPart1"
+            style="@style/Widget.Clipper.Button.Secondary"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:text="Render PART 1 Above-Frame Preview (9:16)" />
+
         <TextView
             android:id="@+id/tvQaSummary"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="12dp"
             android:background="@drawable/bg_card"
+            android:lineSpacingExtra="3dp"
             android:padding="14dp"
             android:text="Select a video and run G0–G5 checks (Integrity, Reels Spec, Audio, Safe Zone, Pacing, Captions)."
             android:textColor="@color/cs_text_secondary"
@@ -86,6 +150,23 @@
             android:layout_height="wrap_content"
             android:layout_marginTop="12dp"
             android:text="Export Secret-Redacted Audit Log (CSV)" />
+
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="18dp"
+            android:text="Saved Pipelines"
+            android:textColor="@color/cs_text_primary"
+            android:textSize="16sp"
+            android:textStyle="bold" />
+
+        <LinearLayout
+            android:id="@+id/llPipelinesHistory"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:layout_marginBottom="16dp"
+            android:orientation="vertical" />
 
     </LinearLayout>
 </androidx.core.widget.NestedScrollView>

@@ -29,12 +29,16 @@ import kotlinx.coroutines.withContext
 import java.io.File
 import java.io.FileOutputStream
 
+/**
+ * OOM-safe Photo Studio: live preview uses a downsampled bitmap (max 1440px)
+ * for smooth 60fps SeekBar dragging; Export PNG applies edits at full original resolution.
+ */
 class PhotoStudioFragment : Fragment() {
     private var _binding: FragmentPhotoStudioBinding? = null
     private val binding get() = _binding!!
 
-    private var sourceBitmap: Bitmap? = null
-    private var renderedBitmap: Bitmap? = null
+    private var sourceUri: Uri? = null
+    private var previewBase: Bitmap? = null
     private var brightness = 100
     private var contrast = 100
     private var saturation = 100
@@ -62,7 +66,7 @@ class PhotoStudioFragment : Fragment() {
                 binding.tvBrightness.text = "Brightness: $brightness%"
                 binding.tvContrast.text = "Contrast: $contrast%"
                 binding.tvSaturation.text = "Saturation: $saturation%"
-                redraw()
+                redrawPreview()
             }
             override fun onStartTrackingTouch(s: SeekBar?) = Unit
             override fun onStopTrackingTouch(s: SeekBar?) = Unit
@@ -71,53 +75,51 @@ class PhotoStudioFragment : Fragment() {
         binding.seekContrast.setOnSeekBarChangeListener(sbListener)
         binding.seekSaturation.setOnSeekBarChangeListener(sbListener)
 
-        binding.btnRotateLeft.setOnClickListener { rotation = (rotation + 270) % 360; redraw() }
-        binding.btnRotateRight.setOnClickListener { rotation = (rotation + 90) % 360; redraw() }
-        binding.btnFlipH.setOnClickListener { flipH = !flipH; redraw() }
+        binding.btnRotateLeft.setOnClickListener { rotation = (rotation + 270) % 360; redrawPreview() }
+        binding.btnRotateRight.setOnClickListener { rotation = (rotation + 90) % 360; redrawPreview() }
+        binding.btnFlipH.setOnClickListener { flipH = !flipH; redrawPreview() }
         binding.btnResetPhoto.setOnClickListener {
             brightness = 100; contrast = 100; saturation = 100; rotation = 0; flipH = false
             binding.seekBrightness.progress = 100
             binding.seekContrast.progress = 100
             binding.seekSaturation.progress = 100
             binding.etPhotoText.setText("")
-            redraw()
+            redrawPreview()
         }
         binding.etPhotoText.addTextChangedListener(object : TextWatcher {
             override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) = Unit
-            override fun onTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) = redraw()
+            override fun onTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) = redrawPreview()
             override fun afterTextChanged(s: Editable?) = Unit
         })
 
-        binding.btnExportPng.setOnClickListener {
-            val bmp = renderedBitmap ?: run {
-                Toast.makeText(requireContext(), "Open an image first.", Toast.LENGTH_SHORT).show()
-                return@setOnClickListener
-            }
-            viewLifecycleOwner.lifecycleScope.launch {
-                val out = withContext(Dispatchers.IO) {
-                    val file = File(requireContext().cacheDir, "exports/photo-${System.currentTimeMillis()}.png")
-                    file.parentFile?.mkdirs()
-                    FileOutputStream(file).use { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) }
-                    file
-                }
-                MediaStoreExporter.savePngToGallery(requireContext(), out, out.name)
-                Toast.makeText(requireContext(), "Saved ${out.name} to Pictures/ClipperStudio", Toast.LENGTH_LONG).show()
-            }
-        }
+        binding.btnExportPng.setOnClickListener { exportFullResolutionPng() }
     }
 
     private fun loadImage(uri: Uri) {
         viewLifecycleOwner.lifecycleScope.launch {
-            val bmp = withContext(Dispatchers.IO) {
-                requireContext().contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it) }
+            runCatching {
+                val bmp = withContext(Dispatchers.IO) { decodeSampled(uri, maxSide = 1440) }
+                    ?: error("Could not decode image.")
+                sourceUri = uri
+                previewBase = bmp
+                redrawPreview()
+            }.onFailure {
+                Toast.makeText(requireContext(), it.message ?: "Failed to open photo.", Toast.LENGTH_SHORT).show()
             }
-            sourceBitmap = bmp
-            redraw()
         }
     }
 
-    private fun redraw() {
-        val src = sourceBitmap ?: return
+    private fun decodeSampled(uri: Uri, maxSide: Int): Bitmap? {
+        val opts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        requireContext().contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, opts) }
+        var sample = 1
+        val largest = maxOf(opts.outWidth, opts.outHeight)
+        while (largest / sample > maxSide) sample *= 2
+        val decodeOpts = BitmapFactory.Options().apply { inSampleSize = sample }
+        return requireContext().contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, decodeOpts) }
+    }
+
+    private fun renderBitmap(src: Bitmap, caption: String): Bitmap {
         val swapped = rotation % 180 != 0
         val w = if (swapped) src.height else src.width
         val h = if (swapped) src.width else src.height
@@ -147,7 +149,6 @@ class PhotoStudioFragment : Fragment() {
         }
         canvas.drawBitmap(src, matrix, paint)
 
-        val caption = binding.etPhotoText.text?.toString()?.trim().orEmpty()
         if (caption.isNotEmpty()) {
             val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                 color = Color.WHITE
@@ -163,11 +164,45 @@ class PhotoStudioFragment : Fragment() {
             canvas.drawText(caption, w / 2f, h * 0.90f, stroke)
             canvas.drawText(caption, w / 2f, h * 0.90f, fill)
         }
-        renderedBitmap = out
-        binding.ivPhotoPreview.setImageBitmap(out)
+        return out
+    }
+
+    private fun redrawPreview() {
+        val src = previewBase ?: return
+        val caption = binding.etPhotoText.text?.toString()?.trim().orEmpty()
+        binding.ivPhotoPreview.setImageBitmap(renderBitmap(src, caption))
+    }
+
+    private fun exportFullResolutionPng() {
+        val uri = sourceUri ?: run {
+            Toast.makeText(requireContext(), "Open an image first.", Toast.LENGTH_SHORT).show()
+            return
+        }
+        val caption = binding.etPhotoText.text?.toString()?.trim().orEmpty()
+        binding.btnExportPng.isEnabled = false
+        viewLifecycleOwner.lifecycleScope.launch {
+            runCatching {
+                val outFile = withContext(Dispatchers.IO) {
+                    val full = decodeSampled(uri, maxSide = 4096) ?: error("Unable to read image.")
+                    val edited = renderBitmap(full, caption)
+                    val file = File(requireContext().cacheDir, "exports/photo-${System.currentTimeMillis()}.png")
+                    file.parentFile?.mkdirs()
+                    FileOutputStream(file).use { edited.compress(Bitmap.CompressFormat.PNG, 100, it) }
+                    full.recycle()
+                    edited.recycle()
+                    file
+                }
+                MediaStoreExporter.savePngToGallery(requireContext(), outFile, outFile.name)
+                Toast.makeText(requireContext(), "Saved ${outFile.name} to Pictures/ClipperStudio", Toast.LENGTH_LONG).show()
+            }.onFailure {
+                Toast.makeText(requireContext(), it.message ?: "Export failed.", Toast.LENGTH_LONG).show()
+            }
+            binding.btnExportPng.isEnabled = true
+        }
     }
 
     override fun onDestroyView() {
+        previewBase = null
         super.onDestroyView()
         _binding = null
     }

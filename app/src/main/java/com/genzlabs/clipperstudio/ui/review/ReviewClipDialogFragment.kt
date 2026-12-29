@@ -174,12 +174,19 @@ class ReviewClipDialogFragment : DialogFragment() {
 
     private fun toast(msg: String) = Toast.makeText(requireContext(), msg, Toast.LENGTH_SHORT).show()
 
+    override fun onDismiss(dialog: android.content.DialogInterface) {
+        val act = activity
+        if (act != null && !act.isChangingConfigurations && !act.isFinishing) {
+            onDismissedAfterReview?.invoke()
+        }
+        super.onDismiss(dialog)
+    }
+
     override fun onDestroyView() {
         handler.removeCallbacksAndMessages(null)
         player?.release()
         player = null
         _binding = null
-        onDismissedAfterReview?.invoke()
         super.onDestroyView()
     }
 

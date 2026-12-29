@@ -254,6 +254,7 @@ class BatchFragment : Fragment() {
     }
 
     private fun importVideo(uri: Uri) {
+        runCatching { requireContext().contentResolver.takePersistableUriPermission(uri, android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION) }
         viewLifecycleOwner.lifecycleScope.launch {
             runCatching {
                 binding.uploadProgressCard.visibility = View.VISIBLE

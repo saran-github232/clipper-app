@@ -65,7 +65,7 @@ class MainActivity : AppCompatActivity() {
             val showBanner = dest.id in adAllowedDestinations && !adManager.isAdFree
             binding.adBannerContainer.visibility = if (showBanner) View.VISIBLE else View.GONE
             if (showBanner && binding.adBannerContainer.childCount == 0) {
-                adManager.attachAdaptiveBanner(this, binding.adBannerContainer)
+                runCatching { adManager.attachAdaptiveBanner(this, binding.adBannerContainer) }
             }
         }
 
@@ -82,8 +82,18 @@ class MainActivity : AppCompatActivity() {
                 adManager.initialize(canRequest)
                 if (canRequest && !adManager.isAdFree && navController.currentDestination?.id in adAllowedDestinations) {
                     binding.adBannerContainer.visibility = View.VISIBLE
-                    adManager.attachAdaptiveBanner(this@MainActivity, binding.adBannerContainer)
+                    runCatching { adManager.attachAdaptiveBanner(this@MainActivity, binding.adBannerContainer) }
                 }
+            }
+        }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        lifecycleScope.launch {
+            if (adManager.refreshAdFreeStatus()) {
+                binding.adBannerContainer.removeAllViews()
+                binding.adBannerContainer.visibility = View.GONE
             }
         }
     }
