@@ -1,6 +1,5 @@
 package com.genzlabs.clipperstudio.ui.batch
 
-import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
 import android.os.Handler
@@ -33,6 +32,7 @@ import com.genzlabs.clipperstudio.data.db.dao.JobDao
 import com.genzlabs.clipperstudio.data.db.dao.MediaDao
 import com.genzlabs.clipperstudio.data.db.entity.BatchJobEntity
 import com.genzlabs.clipperstudio.data.db.entity.MediaAssetEntity
+import com.genzlabs.clipperstudio.data.prefs.UserPreferences
 import com.genzlabs.clipperstudio.databinding.FragmentBatchBinding
 import com.genzlabs.clipperstudio.domain.logic.ClipPlanner
 import com.genzlabs.clipperstudio.domain.logic.LabelSeries
@@ -40,14 +40,12 @@ import com.genzlabs.clipperstudio.domain.logic.SrtParser
 import com.genzlabs.clipperstudio.domain.model.ClipRange
 import com.genzlabs.clipperstudio.domain.model.StudioCatalog
 import com.genzlabs.clipperstudio.media.MediaProbe
-import com.genzlabs.clipperstudio.media.MediaStoreExporter
-import com.genzlabs.clipperstudio.media.ZipBundler
-import com.genzlabs.clipperstudio.ui.clipeditor.ClipEditorActivity
 import com.genzlabs.clipperstudio.ui.common.TimecodeFormatter
+import com.genzlabs.clipperstudio.ui.review.ReviewClipDialogFragment
 import com.genzlabs.clipperstudio.worker.BatchClipWorker
 import com.google.android.material.button.MaterialButton
-import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import dagger.hilt.android.AndroidEntryPoint
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import org.json.JSONArray
 import org.json.JSONObject
@@ -63,21 +61,28 @@ class BatchFragment : Fragment() {
     @Inject lateinit var mediaDao: MediaDao
     @Inject lateinit var jobDao: JobDao
     @Inject lateinit var mediaProbe: MediaProbe
+    @Inject lateinit var userPreferences: UserPreferences
     @Inject lateinit var adManager: AdManager
 
     private var player: ExoPlayer? = null
     private val handler = Handler(Looper.getMainLooper())
     private var selectedMedia: MediaAssetEntity? = null
     private var currentPositionSec = 0.0
+    private var stopAtSec: Double? = null
     private var workflow = "batch"
     private val ranges = mutableListOf(ClipRange(0.0, 30.0))
 
     private val intervalValues = listOf(60, 90, 120, 150, 180)
+    private val resolutionValues = listOf("original", "720", "1080", "2160")
     private val labelModes = listOf("series", "fixed", "custom")
     private val labelPositions = listOf("above", "top", "bottom")
 
     private val videoPicker = registerForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
         if (uri != null) importVideo(uri)
+    }
+
+    private val srtPicker = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) importSrtFile(uri)
     }
 
     private val tickRunnable = object : Runnable {
@@ -86,6 +91,11 @@ class BatchFragment : Fragment() {
             if (p != null && _binding != null) {
                 val dur = (selectedMedia?.durationMs ?: 0L) / 1000.0
                 currentPositionSec = (p.currentPosition / 1000.0).coerceAtLeast(0.0)
+                val limit = stopAtSec
+                if (limit != null && currentPositionSec >= limit && p.isPlaying) {
+                    p.pause()
+                    stopAtSec = null
+                }
                 binding.scrubber.updateState(dur, currentPositionSec, p.isPlaying)
                 handler.postDelayed(this, 200L)
             }
@@ -103,12 +113,17 @@ class BatchFragment : Fragment() {
         binding.btnImportFootage.setOnClickListener {
             videoPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.VideoOnly))
         }
+        binding.btnImportSrt.setOnClickListener {
+            srtPicker.launch(arrayOf("text/*", "application/x-subrip", "application/octet-stream"))
+        }
 
         binding.scrubber.onSeek = { sec ->
+            stopAtSec = null
             player?.seekTo((sec * 1000).toLong())
             currentPositionSec = sec
         }
         binding.scrubber.onTogglePlay = {
+            stopAtSec = null
             player?.let { if (it.isPlaying) it.pause() else it.play() }
         }
 
@@ -132,6 +147,11 @@ class BatchFragment : Fragment() {
             android.R.layout.simple_spinner_dropdown_item,
             intervalValues.map { "${it / 60.0} min ($it s)" },
         )
+        binding.spResolution.adapter = ArrayAdapter(
+            requireContext(),
+            android.R.layout.simple_spinner_dropdown_item,
+            listOf("Original dimensions", "720p", "1080p", "4K (2160p)"),
+        )
         binding.spClipLength.setSelection(2)
         binding.spClipLength.onItemSelectedListener = simpleListener { updateSummary() }
 
@@ -152,11 +172,7 @@ class BatchFragment : Fragment() {
             android.R.layout.simple_spinner_dropdown_item,
             StudioCatalog.PLATFORM_TARGETS.map { if (it.key == "original") it.name else "${it.platform}: ${it.name} (${it.width}×${it.height})" },
         )
-        binding.spPlatform.onItemSelectedListener = simpleListener {
-            val target = StudioCatalog.PLATFORM_TARGETS[binding.spPlatform.selectedItemPosition]
-            if (target.frameId != "original") binding.rbExact.isChecked = true
-            binding.tvPlatformNote.text = target.note
-        }
+        binding.spPlatform.onItemSelectedListener = simpleListener { updatePlatformNote() }
 
         binding.cbAddText.setOnCheckedChangeListener { _, checked ->
             binding.llAddTextFields.visibility = if (checked) View.VISIBLE else View.GONE
@@ -169,19 +185,25 @@ class BatchFragment : Fragment() {
             override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
                 updateSummary()
                 updateLabelPreview()
+                updatePlatformNote()
             }
             override fun afterTextChanged(s: Editable?) = Unit
         }
         binding.etSplitFrom.addTextChangedListener(watcher)
         binding.etSplitTo.addTextChangedListener(watcher)
         binding.etLabelText.addTextChangedListener(watcher)
+        binding.etLabelStart.addTextChangedListener(watcher)
 
-        binding.btnMarkStart.setOnClickListener {
-            binding.etSplitFrom.setText(TimecodeFormatter.formatSec(currentPositionSec))
+        binding.btnMarkStart.setOnClickListener { binding.etSplitFrom.setText(TimecodeFormatter.formatSec(currentPositionSec)) }
+        binding.btnMarkEnd.setOnClickListener { binding.etSplitTo.setText(TimecodeFormatter.formatSec(currentPositionSec)) }
+        binding.btnFullVideo.setOnClickListener {
+            val m = selectedMedia ?: return@setOnClickListener
+            binding.etSplitFrom.setText("00:00:00.000")
+            binding.etSplitTo.setText(TimecodeFormatter.formatSec(m.durationMs / 1000.0))
         }
-        binding.btnMarkEnd.setOnClickListener {
-            binding.etSplitTo.setText(TimecodeFormatter.formatSec(currentPositionSec))
-        }
+        binding.btnPreviewSplitStart.setOnClickListener { previewSplitWindow(fromStart = true) }
+        binding.btnPreviewSplitEnd.setOnClickListener { previewSplitWindow(fromStart = false) }
+
         binding.btnAddRange.setOnClickListener {
             val dur = (selectedMedia?.durationMs ?: 60_000L) / 1000.0
             ranges.add(ClipRange(currentPositionSec, (currentPositionSec + 30.0).coerceAtMost(dur)))
@@ -189,6 +211,16 @@ class BatchFragment : Fragment() {
         }
 
         binding.btnRenderBatch.setOnClickListener { enqueueJob() }
+
+        // Apply saved defaults
+        viewLifecycleOwner.lifecycleScope.launch {
+            val prefs = userPreferences.preferences.first()
+            val intIdx = intervalValues.indexOf(prefs.intervalSec)
+            if (intIdx >= 0) binding.spClipLength.setSelection(intIdx)
+            val resIdx = resolutionValues.indexOf(prefs.resolution)
+            if (resIdx >= 0) binding.spResolution.setSelection(resIdx)
+            if (prefs.cutMode == "copy") binding.rbCopy.isChecked = true
+        }
 
         refreshRangesUi()
         handler.post(tickRunnable)
@@ -201,6 +233,24 @@ class BatchFragment : Fragment() {
                 }
             }
         }
+    }
+
+    private fun previewSplitWindow(fromStart: Boolean) {
+        val m = selectedMedia ?: return
+        val p = player ?: return
+        runCatching {
+            val from = TimecodeFormatter.parseToSeconds(binding.etSplitFrom.text.toString())
+            val to = TimecodeFormatter.parseToSeconds(binding.etSplitTo.text.toString()).coerceAtMost(m.durationMs / 1000.0)
+            if (fromStart) {
+                p.seekTo((from * 1000).toLong())
+                stopAtSec = minOf(to, from + 10.0)
+            } else {
+                val start = maxOf(from, to - 10.0)
+                p.seekTo((start * 1000).toLong())
+                stopAtSec = to
+            }
+            p.play()
+        }.onFailure { toast(it.message ?: "Check timeframe.") }
     }
 
     private fun importVideo(uri: Uri) {
@@ -247,14 +297,24 @@ class BatchFragment : Fragment() {
         }
     }
 
+    private fun importSrtFile(uri: Uri) {
+        runCatching {
+            val content = requireContext().contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() }.orEmpty()
+            require(content.length <= 2_000_000) { "SRT file must be under 2 MB." }
+            SrtParser.parseSrt(content)
+            binding.etSrt.setText(content)
+            toast("SRT imported.")
+        }.onFailure { toast(it.message ?: "Invalid SRT file.") }
+    }
+
     private fun refreshRangesUi() {
         val box = binding.llRangesContainer
         box.removeAllViews()
         ranges.forEachIndexed { i, r ->
             val row = TextView(requireContext()).apply {
-                text = "#${i + 1}  ${TimecodeFormatter.formatSec(r.startSec)} → ${TimecodeFormatter.formatSec(r.endSec)}"
+                text = "#${i + 1}  ${TimecodeFormatter.formatSec(r.startSec)} → ${TimecodeFormatter.formatSec(r.endSec)}  (tap to remove)"
                 setTextColor(ContextCompat.getColor(context, R.color.cs_text_primary))
-                setPadding(16, 14, 16, 14)
+                setPadding(20, 16, 20, 16)
                 setBackgroundResource(R.drawable.bg_card)
                 setOnClickListener {
                     if (ranges.size > 1) {
@@ -270,8 +330,20 @@ class BatchFragment : Fragment() {
     private fun updateLabelPreview() {
         val mode = labelModes.getOrElse(binding.spLabelMode.selectedItemPosition) { "series" }
         val text = binding.etLabelText.text?.toString().orEmpty()
-        val preview = LabelSeries.buildPreview(text, mode, 3).filter { it.isNotBlank() }.joinToString(" · ")
+        val explicitStart = binding.etLabelStart.text?.toString()?.toIntOrNull()
+        val preview = LabelSeries.buildPreview(text, mode, 3, explicitStart).filter { it.isNotBlank() }.joinToString(" · ")
         binding.tvLabelPreview.text = "Preview: ${preview.ifBlank { "Enter text above" }}"
+    }
+
+    private fun updatePlatformNote() {
+        val pos = binding.spPlatform.selectedItemPosition.coerceAtLeast(0)
+        val target = StudioCatalog.PLATFORM_TARGETS[pos]
+        if (target.frameId != "original") binding.rbExact.isChecked = true
+        val estSec = if (workflow == "batch") intervalValues[binding.spClipLength.selectedItemPosition] else 30
+        val warn = if (target.key != "original" && estSec > target.maxRecommendedSec) {
+            "\n⚠ Clip length (${estSec}s) exceeds ${target.name}'s recommended ${target.maxRecommendedSec}s target."
+        } else ""
+        binding.tvPlatformNote.text = target.note + warn
     }
 
     private fun updateSummary() {
@@ -294,6 +366,7 @@ class BatchFragment : Fragment() {
             SrtParser.parseSrt(srt)
             val durSec = m.durationMs / 1000.0
             val intervalSec = intervalValues[binding.spClipLength.selectedItemPosition]
+            val resolution = resolutionValues[binding.spResolution.selectedItemPosition]
             val from = if (workflow == "batch") TimecodeFormatter.parseToSeconds(binding.etSplitFrom.text.toString()) else 0.0
             val to = if (workflow == "batch") TimecodeFormatter.parseToSeconds(binding.etSplitTo.text.toString()) else durSec
             val clips = if (workflow == "batch") {
@@ -303,7 +376,7 @@ class BatchFragment : Fragment() {
             }
             val platform = StudioCatalog.PLATFORM_TARGETS[binding.spPlatform.selectedItemPosition]
             val addText = binding.cbAddText.isChecked
-            val mode = if (addText || platform.frameId != "original" || binding.rbExact.isChecked) "exact" else "copy"
+            val mode = if (addText || platform.frameId != "original" || resolution != "original" || binding.rbExact.isChecked) "exact" else "copy"
             val clipsArr = JSONArray().apply {
                 clips.forEach { c ->
                     put(JSONObject().put("part", c.part).put("startSec", c.startSec).put("endSec", c.endSec).put("durationSec", c.durationSec).put("headerLabel", c.headerLabel))
@@ -318,6 +391,7 @@ class BatchFragment : Fragment() {
                 intervalSec = intervalSec,
                 splitFromMs = (from * 1000).toLong(),
                 splitToMs = (to * 1000).toLong(),
+                resolution = resolution,
                 frameId = platform.frameId,
                 frameFit = if (binding.rbFitCover.isChecked) "cover" else "contain",
                 platformKey = platform.key,
@@ -326,6 +400,7 @@ class BatchFragment : Fragment() {
                 labelText = if (addText) binding.etLabelText.text?.toString().orEmpty() else "",
                 labelMode = labelModes.getOrElse(binding.spLabelMode.selectedItemPosition) { "series" },
                 labelPosition = labelPositions.getOrElse(binding.spLabelPosition.selectedItemPosition) { "above" },
+                labelStart = binding.etLabelStart.text?.toString()?.toIntOrNull(),
                 srtText = if (mode == "copy") "" else srt,
                 clipsJson = clipsArr.toString(),
             )
@@ -361,47 +436,37 @@ class BatchFragment : Fragment() {
                     textSize = 11f
                 })
                 val outputs = runCatching { JSONArray(j.outputsJson) }.getOrNull()
+                val actionRow = LinearLayout(context).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    setPadding(0, 8, 0, 0)
+                }
                 if (outputs != null && outputs.length() > 0) {
                     val btnReview = MaterialButton(context, null, com.google.android.material.R.attr.materialButtonOutlinedStyle).apply {
-                        text = "Review / Save (${outputs.length()})"
+                        text = "Review (${outputs.length()})"
                         setOnClickListener {
-                            val first = outputs.getJSONObject(0)
-                            val path = first.optString("path")
-                            val name = first.optString("name", "clip.mp4")
-                            showReviewDialog(name, path, outputs)
+                            val dlg = ReviewClipDialogFragment.newInstance(j.outputsJson)
+                            dlg.onDismissedAfterReview = { adManager.showInterstitialIfAllowed(requireActivity()) }
+                            dlg.show(parentFragmentManager, "review_clip")
                         }
                     }
-                    addView(btnReview)
+                    actionRow.addView(btnReview)
                 }
+                if (j.status != "running") {
+                    val btnDiscard = MaterialButton(context, null, com.google.android.material.R.attr.materialButtonOutlinedStyle).apply {
+                        text = "Discard"
+                        setOnClickListener {
+                            viewLifecycleOwner.lifecycleScope.launch {
+                                File(requireContext().cacheDir, "clipper-previews/${j.id}").deleteRecursively()
+                                jobDao.deleteById(j.id)
+                            }
+                        }
+                    }
+                    actionRow.addView(btnDiscard)
+                }
+                addView(actionRow)
             }
             box.addView(card, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { bottomMargin = 10 })
         }
-    }
-
-    private fun showReviewDialog(name: String, path: String, outputs: JSONArray) {
-        val file = File(path)
-        val items = arrayOf("Save MP4 to Gallery", "Edit overlays & ratio", "Export all as ZIP")
-        MaterialAlertDialogBuilder(requireContext())
-            .setTitle("Review: $name")
-            .setItems(items) { _, which ->
-                when (which) {
-                    0 -> viewLifecycleOwner.lifecycleScope.launch {
-                        if (file.exists()) {
-                            MediaStoreExporter.saveVideoToGallery(requireContext(), file, name)
-                            toast("Saved $name to Movies/ClipperStudio")
-                        } else toast("Preview file missing or expired.")
-                        adManager.showInterstitialIfAllowed(requireActivity())
-                    }
-                    1 -> startActivity(Intent(requireContext(), ClipEditorActivity::class.java).putExtra("video_path", path))
-                    2 -> viewLifecycleOwner.lifecycleScope.launch {
-                        val all = (0 until outputs.length()).map { File(outputs.getJSONObject(it).optString("path")) }
-                        val zip = ZipBundler.bundle(all, File(requireContext().cacheDir, "exports/batch-bundle.zip"))
-                        toast("ZIP ready: ${zip.name} (${TimecodeFormatter.formatBytes(zip.length())})")
-                    }
-                }
-            }
-            .setNegativeButton("Close") { _, _ -> adManager.showInterstitialIfAllowed(requireActivity()) }
-            .show()
     }
 
     private fun simpleListener(onChange: () -> Unit) = object : AdapterView.OnItemSelectedListener {

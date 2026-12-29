@@ -137,4 +137,25 @@ class DomainLogicTest {
         val metaBlocked = runCatching { UrlGuard.assertAllowedMetaUrl("https://evil.example/steal") }
         assertTrue(metaBlocked.isFailure)
     }
+
+    @Test
+    fun catalogParity_matchesWebV2Counts() {
+        assertEquals(10, com.genzlabs.clipperstudio.domain.model.StudioCatalog.FRAME_PRESETS.size)
+        assertEquals(13, com.genzlabs.clipperstudio.domain.model.StudioCatalog.PLATFORM_TARGETS.size)
+        assertEquals(6, com.genzlabs.clipperstudio.domain.model.StudioCatalog.VOICE_PRESETS.size)
+        assertEquals(7, com.genzlabs.clipperstudio.domain.model.StudioCatalog.MOTION_TEMPLATES.size)
+        assertEquals(5, com.genzlabs.clipperstudio.domain.model.StudioCatalog.AGENTS.size)
+        assertEquals(8, com.genzlabs.clipperstudio.domain.model.StudioCatalog.TEXT_FONTS.size)
+        assertEquals(10, com.genzlabs.clipperstudio.domain.model.StudioCatalog.COLOR_SWATCHES.size)
+    }
+
+    @Test
+    fun computeHeaderLayout_placesPartLabelAboveFrameInContainMode() {
+        val fit = ClipPlanner.computeHeaderLayout(srcWidth = 1920, srcHeight = 1080, outWidth = 1080, outHeight = 1920, fit = "contain")
+        assertTrue(fit.aboveFrame)
+        assertTrue(fit.labelY < fit.videoTop)
+
+        val fill = ClipPlanner.computeHeaderLayout(srcWidth = 1920, srcHeight = 1080, outWidth = 1080, outHeight = 1920, fit = "cover")
+        assertFalse(fill.aboveFrame)
+    }
 }

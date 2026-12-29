@@ -94,7 +94,7 @@ class BatchClipWorker @AssistedInject constructor(
                     val fileName = "Part-${clip.part.toString().padStart(4, '0')}.mp4"
                     val outFile = File(outDir, fileName)
                     val label = LabelSeries.resolveClipLabel(job.labelText, job.labelMode, idx, job.labelStart, customLabels.getOrElse(idx) { "" })
-                    if (job.mode == "copy" && label.isBlank() && job.frameId == "original") {
+                    if (job.mode == "copy" && label.isBlank() && job.frameId == "original" && job.resolution == "original") {
                         media3Engine.copySegment(sourceUri, outFile, (clip.startSec * 1000).toLong(), (clip.endSec * 1000).toLong())
                     } else {
                         media3Engine.exportClip(
@@ -102,6 +102,9 @@ class BatchClipWorker @AssistedInject constructor(
                             outputFile = outFile,
                             startMs = (clip.startSec * 1000).toLong(),
                             endMs = (clip.endSec * 1000).toLong(),
+                            srcWidth = media.width,
+                            srcHeight = media.height,
+                            resolution = job.resolution,
                             frameId = job.frameId,
                             frameFit = job.frameFit,
                             labelText = label,
@@ -121,6 +124,7 @@ class BatchClipWorker @AssistedInject constructor(
                             .put("path", outFile.absolutePath)
                             .put("label", label)
                             .put("subtitle", srtName)
+                            .put("subtitlePath", if (srtName.isNotBlank()) File(outDir, srtName).absolutePath else "")
                             .put("durationSec", clip.durationSec),
                     )
                     val progress = (idx + 1).toFloat() / clips.size.coerceAtLeast(1)

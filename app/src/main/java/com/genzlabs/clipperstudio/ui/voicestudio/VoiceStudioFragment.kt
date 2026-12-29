@@ -109,12 +109,34 @@ class VoiceStudioFragment : Fragment() {
                 voiceBatchDao.observeAll().collect { batches ->
                     binding.llBatches.removeAllViews()
                     batches.forEach { b ->
-                        binding.llBatches.addView(TextView(requireContext()).apply {
-                            text = "${StudioCatalog.voiceById(b.presetId).label} · ${b.status.uppercase()} (${(b.progress * 100).toInt()}%)\n${b.message}"
+                        val card = LinearLayout(requireContext()).apply {
+                            orientation = LinearLayout.VERTICAL
                             setPadding(24, 20, 24, 20)
-                            setTextColor(ContextCompat.getColor(context, R.color.cs_text_primary))
                             setBackgroundResource(R.drawable.bg_card)
-                        }.apply {
+                            addView(TextView(context).apply {
+                                text = "${StudioCatalog.voiceById(b.presetId).label} · ${b.status.uppercase()} (${(b.progress * 100).toInt()}%)\n${b.message}"
+                                setTextColor(ContextCompat.getColor(context, R.color.cs_text_primary))
+                            })
+                            val zipPath = b.zipPath
+                            if (!zipPath.isNullOrBlank() && java.io.File(zipPath).exists()) {
+                                addView(com.google.android.material.button.MaterialButton(context, null, com.google.android.material.R.attr.materialButtonOutlinedStyle).apply {
+                                    text = "Share / Save Batch ZIP"
+                                    setOnClickListener {
+                                        val uri = androidx.core.content.FileProvider.getUriForFile(
+                                            requireContext(),
+                                            "${requireContext().packageName}.fileprovider",
+                                            java.io.File(zipPath),
+                                        )
+                                        startActivity(android.content.Intent.createChooser(android.content.Intent(android.content.Intent.ACTION_SEND).apply {
+                                            type = "application/zip"
+                                            putExtra(android.content.Intent.EXTRA_STREAM, uri)
+                                            addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                                        }, "Export Voice Studio ZIP"))
+                                    }
+                                })
+                            }
+                        }
+                        binding.llBatches.addView(card.apply {
                             layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { bottomMargin = 10 }
                         })
                     }

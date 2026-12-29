@@ -3,6 +3,7 @@
     android:layout_width="match_parent"
     android:layout_height="match_parent"
     android:background="@color/cs_bg_canvas"
+    android:clipToPadding="false"
     android:fillViewport="true">
 
     <LinearLayout
@@ -66,6 +67,15 @@
             android:layout_height="wrap_content"
             android:layout_marginTop="12dp"
             android:text="Plan Storyboard Scenes" />
+
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/btnAssembleVideo"
+            style="@style/Widget.Clipper.Button.Secondary"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:text="Assemble Final MP4 + SRT (9:16)"
+            android:visibility="gone" />
 
         <TextView
             android:id="@+id/tvProviderStatus"

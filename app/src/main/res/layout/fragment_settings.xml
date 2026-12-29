@@ -3,6 +3,7 @@
     android:layout_width="match_parent"
     android:layout_height="match_parent"
     android:background="@color/cs_bg_canvas"
+    android:clipToPadding="false"
     android:fillViewport="true">
 
     <LinearLayout
@@ -23,12 +24,133 @@
             android:layout_height="wrap_content"
             android:text="Settings" />
 
-        <!-- BYOK Cloud Keys (Android Keystore Encrypted) -->
+        <!-- Editing & Batch Export Defaults (matches web Settings!) -->
         <com.google.android.material.card.MaterialCardView
             style="@style/Widget.Clipper.Card"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="14dp">
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical"
+                android:padding="14dp">
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="Editing &amp; Batch Export Defaults"
+                    android:textColor="@color/cs_text_primary"
+                    android:textStyle="bold" />
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="10dp"
+                    android:text="Default new project frame"
+                    android:textColor="@color/cs_text_secondary"
+                    android:textSize="12sp" />
+
+                <Spinner
+                    android:id="@+id/spDefFrame"
+                    android:layout_width="match_parent"
+                    android:layout_height="44dp" />
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="6dp"
+                    android:text="Starting frame rate"
+                    android:textColor="@color/cs_text_secondary"
+                    android:textSize="12sp" />
+
+                <Spinner
+                    android:id="@+id/spDefFps"
+                    android:layout_width="match_parent"
+                    android:layout_height="44dp" />
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="6dp"
+                    android:text="Default batch clip length"
+                    android:textColor="@color/cs_text_secondary"
+                    android:textSize="12sp" />
+
+                <Spinner
+                    android:id="@+id/spDefInterval"
+                    android:layout_width="match_parent"
+                    android:layout_height="44dp" />
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="6dp"
+                    android:text="Default export resolution"
+                    android:textColor="@color/cs_text_secondary"
+                    android:textSize="12sp" />
+
+                <Spinner
+                    android:id="@+id/spDefResolution"
+                    android:layout_width="match_parent"
+                    android:layout_height="44dp" />
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="6dp"
+                    android:text="Default cut mode &amp; captions language"
+                    android:textColor="@color/cs_text_secondary"
+                    android:textSize="12sp" />
+
+                <Spinner
+                    android:id="@+id/spDefLanguage"
+                    android:layout_width="match_parent"
+                    android:layout_height="44dp" />
+
+                <com.google.android.material.switchmaterial.SwitchMaterial
+                    android:id="@+id/swAutoplay"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="6dp"
+                    android:checked="true"
+                    android:text="Autoplay finished clip previews"
+                    android:textColor="@color/cs_text_primary" />
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="8dp"
+                    android:orientation="horizontal">
+
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/btnSavePrefs"
+                        style="@style/Widget.Clipper.Button.Primary"
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_marginEnd="6dp"
+                        android:layout_weight="1"
+                        android:text="Save defaults" />
+
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/btnResetPrefs"
+                        style="@style/Widget.Clipper.Button.Secondary"
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_marginStart="6dp"
+                        android:layout_weight="1"
+                        android:text="Reset" />
+                </LinearLayout>
+            </LinearLayout>
+        </com.google.android.material.card.MaterialCardView>
+
+        <!-- BYOK Cloud Keys (Android Keystore Encrypted) -->
+        <com.google.android.material.card.MaterialCardView
+            style="@style/Widget.Clipper.Card"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="12dp">
 
             <LinearLayout
                 android:layout_width="match_parent"
@@ -138,7 +260,7 @@
             </LinearLayout>
         </com.google.android.material.card.MaterialCardView>
 
-        <!-- Ads, Billing & Storage -->
+        <!-- Ads, Privacy & Storage -->
         <com.google.android.material.card.MaterialCardView
             style="@style/Widget.Clipper.Card"
             android:layout_width="match_parent"
@@ -157,6 +279,15 @@
                     android:text="Ads, Privacy &amp; Storage"
                     android:textColor="@color/cs_text_primary"
                     android:textStyle="bold" />
+
+                <TextView
+                    android:id="@+id/tvStorageStats"
+                    style="@style/TextAppearance.Clipper.Mono"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="6dp"
+                    android:textColor="@color/cs_text_secondary"
+                    android:textSize="11sp" />
 
                 <com.google.android.material.button.MaterialButton
                     android:id="@+id/btnRemoveAds"

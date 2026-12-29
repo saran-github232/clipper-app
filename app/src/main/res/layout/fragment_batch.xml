@@ -211,6 +211,43 @@
                         android:textSize="11sp" />
                 </LinearLayout>
 
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="6dp"
+                    android:orientation="horizontal">
+
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/btnPreviewSplitStart"
+                        style="@style/Widget.Clipper.Button.Secondary"
+                        android:layout_width="0dp"
+                        android:layout_height="38dp"
+                        android:layout_marginEnd="3dp"
+                        android:layout_weight="1"
+                        android:text="▶ Start"
+                        android:textSize="10sp" />
+
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/btnPreviewSplitEnd"
+                        style="@style/Widget.Clipper.Button.Secondary"
+                        android:layout_width="0dp"
+                        android:layout_height="38dp"
+                        android:layout_marginHorizontal="3dp"
+                        android:layout_weight="1"
+                        android:text="▶ Last 10s"
+                        android:textSize="10sp" />
+
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/btnFullVideo"
+                        style="@style/Widget.Clipper.Button.Secondary"
+                        android:layout_width="0dp"
+                        android:layout_height="38dp"
+                        android:layout_marginStart="3dp"
+                        android:layout_weight="1"
+                        android:text="Full video"
+                        android:textSize="10sp" />
+                </LinearLayout>
+
                 <TextView
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
@@ -426,6 +463,11 @@
                         android:textColor="@color/cs_text_primary"
                         android:textSize="12sp" />
                 </RadioGroup>
+                <Spinner
+                    android:id="@+id/spResolution"
+                    android:layout_width="match_parent"
+                    android:layout_height="44dp"
+                    android:layout_marginTop="6dp" />
             </LinearLayout>
         </com.google.android.material.card.MaterialCardView>
 
@@ -442,12 +484,28 @@
                 android:orientation="vertical"
                 android:padding="14dp">
 
-                <TextView
-                    android:layout_width="wrap_content"
+                <LinearLayout
+                    android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:text="Timed subtitles (SRT, optional)"
-                    android:textColor="@color/cs_text_primary"
-                    android:textStyle="bold" />
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal">
+
+                    <TextView
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:text="Timed subtitles (SRT, optional)"
+                        android:textColor="@color/cs_text_primary"
+                        android:textStyle="bold" />
+
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/btnImportSrt"
+                        style="@style/Widget.Clipper.Button.Secondary"
+                        android:layout_width="wrap_content"
+                        android:layout_height="36dp"
+                        android:text="Import .srt"
+                        android:textSize="11sp" />
+                </LinearLayout>
 
                 <com.google.android.material.textfield.TextInputLayout
                     style="@style/Widget.Clipper.TextInput"

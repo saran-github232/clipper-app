@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources xmlns:tools="http://schemas.android.com/tools">
+    <style name="Theme.ClipperStudio" parent="Theme.Material3.Dark.NoActionBar">
+        <item name="colorPrimary">@color/cs_accent</item>
+        <item name="colorOnPrimary">@color/cs_on_accent</item>
+        <item name="colorPrimaryContainer">@color/cs_accent_soft</item>
+        <item name="colorOnPrimaryContainer">@color/cs_accent</item>
+        <item name="colorSecondary">@color/cs_fine_scrub</item>
+        <item name="colorError">@color/cs_danger</item>
+        <item name="android:windowBackground">@color/cs_bg_canvas</item>
+        <item name="colorSurface">@color/cs_bg_surface</item>
+        <item name="colorSurfaceContainer">@color/cs_bg_card</item>
+        <item name="colorOnSurface">@color/cs_text_primary</item>
+        <item name="colorOnSurfaceVariant">@color/cs_text_secondary</item>
+        <item name="colorOutline">@color/cs_border_subtle</item>
+        <item name="android:windowLayoutInDisplayCutoutMode">shortEdges</item>
+        <item name="android:windowLightStatusBar">false</item>
+        <item name="android:windowLightNavigationBar">false</item>
+        <item name="materialCardViewStyle">@style/Widget.Clipper.Card</item>
+        <item name="textInputStyle">@style/Widget.Clipper.TextInput</item>
+        <item name="bottomSheetDialogTheme">@style/ThemeOverlay.Clipper.BottomSheet</item>
+    </style>
+</resources>
