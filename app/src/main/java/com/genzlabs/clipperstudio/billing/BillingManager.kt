@@ -19,6 +19,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
+import java.util.concurrent.atomic.AtomicBoolean
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -33,67 +34,93 @@ class BillingManager @Inject constructor(
 ) : PurchasesUpdatedListener {
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val connecting = AtomicBoolean(false)
 
-    private val billingClient: BillingClient = BillingClient.newBuilder(context)
-        .setListener(this)
-        .enablePendingPurchases(PendingPurchasesParams.newBuilder().enableOneTimeProducts().build())
-        .build()
+    private val billingClient: BillingClient by lazy {
+        BillingClient.newBuilder(context)
+            .setListener(this)
+            .enablePendingPurchases(PendingPurchasesParams.newBuilder().enableOneTimeProducts().build())
+            .build()
+    }
 
     fun connectAndRestore() {
-        billingClient.startConnection(object : BillingClientStateListener {
-            override fun onBillingSetupFinished(result: BillingResult) {
-                if (result.responseCode == BillingClient.BillingResponseCode.OK) {
-                    queryExistingPurchases()
-                }
+        runCatching {
+            if (billingClient.isReady) {
+                queryExistingPurchases()
+                return
             }
-            override fun onBillingServiceDisconnected() = Unit
-        })
+            if (!connecting.compareAndSet(false, true)) return
+            billingClient.startConnection(object : BillingClientStateListener {
+                override fun onBillingSetupFinished(result: BillingResult) {
+                    connecting.set(false)
+                    if (result.responseCode == BillingClient.BillingResponseCode.OK) {
+                        queryExistingPurchases()
+                    }
+                }
+
+                override fun onBillingServiceDisconnected() {
+                    connecting.set(false)
+                }
+            })
+        }.onFailure {
+            connecting.set(false)
+        }
     }
 
     private fun queryExistingPurchases() {
-        val params = QueryPurchasesParams.newBuilder()
-            .setProductType(BillingClient.ProductType.INAPP)
-            .build()
-        billingClient.queryPurchasesAsync(params) { result, purchases ->
-            if (result.responseCode == BillingClient.BillingResponseCode.OK) {
-                val unlocked = purchases.any { it.products.contains(PRODUCT_REMOVE_ADS) && it.purchaseState == Purchase.PurchaseState.PURCHASED }
-                scope.launch {
-                    userPreferences.setProUnlocked(unlocked)
-                    adManager.isAdFree = unlocked
+        runCatching {
+            val params = QueryPurchasesParams.newBuilder()
+                .setProductType(BillingClient.ProductType.INAPP)
+                .build()
+            billingClient.queryPurchasesAsync(params) { result, purchases ->
+                if (result.responseCode == BillingClient.BillingResponseCode.OK) {
+                    val unlocked = purchases.any { it.products.contains(PRODUCT_REMOVE_ADS) && it.purchaseState == Purchase.PurchaseState.PURCHASED }
+                    scope.launch {
+                        userPreferences.setProUnlocked(unlocked)
+                        adManager.isAdFree = unlocked
+                    }
+                    purchases.filter { !it.isAcknowledged }.forEach { acknowledge(it) }
                 }
-                purchases.filter { !it.isAcknowledged }.forEach { acknowledge(it) }
             }
         }
     }
 
     fun launchRemoveAdsPurchase(activity: Activity, onUnavailable: () -> Unit) {
-        if (!billingClient.isReady) {
+        if (activity.isFinishing || activity.isDestroyed) return
+        if (!runCatching { billingClient.isReady }.getOrDefault(false)) {
             onUnavailable()
             return
         }
-        val params = QueryProductDetailsParams.newBuilder()
-            .setProductList(
-                listOf(
-                    QueryProductDetailsParams.Product.newBuilder()
-                        .setProductId(PRODUCT_REMOVE_ADS)
-                        .setProductType(BillingClient.ProductType.INAPP)
-                        .build(),
-                ),
-            )
-            .build()
-        billingClient.queryProductDetailsAsync(params) { result, list ->
-            val details = list.firstOrNull()
-            if (result.responseCode != BillingClient.BillingResponseCode.OK || details == null) {
-                activity.runOnUiThread(onUnavailable)
-                return@queryProductDetailsAsync
-            }
-            val flowParams = BillingFlowParams.newBuilder()
-                .setProductDetailsParamsList(
-                    listOf(BillingFlowParams.ProductDetailsParams.newBuilder().setProductDetails(details).build()),
+        runCatching {
+            val params = QueryProductDetailsParams.newBuilder()
+                .setProductList(
+                    listOf(
+                        QueryProductDetailsParams.Product.newBuilder()
+                            .setProductId(PRODUCT_REMOVE_ADS)
+                            .setProductType(BillingClient.ProductType.INAPP)
+                            .build(),
+                    ),
                 )
                 .build()
-            activity.runOnUiThread { billingClient.launchBillingFlow(activity, flowParams) }
-        }
+            billingClient.queryProductDetailsAsync(params) { result, list ->
+                val details = list.firstOrNull()
+                if (activity.isFinishing || activity.isDestroyed) return@queryProductDetailsAsync
+                if (result.responseCode != BillingClient.BillingResponseCode.OK || details == null) {
+                    activity.runOnUiThread(onUnavailable)
+                    return@queryProductDetailsAsync
+                }
+                val flowParams = BillingFlowParams.newBuilder()
+                    .setProductDetailsParamsList(
+                        listOf(BillingFlowParams.ProductDetailsParams.newBuilder().setProductDetails(details).build()),
+                    )
+                    .build()
+                activity.runOnUiThread {
+                    if (!activity.isFinishing && !activity.isDestroyed) {
+                        runCatching { billingClient.launchBillingFlow(activity, flowParams) }.onFailure { onUnavailable() }
+                    }
+                }
+            }
+        }.onFailure { onUnavailable() }
     }
 
     override fun onPurchasesUpdated(result: BillingResult, purchases: MutableList<Purchase>?) {
@@ -113,9 +140,11 @@ class BillingManager @Inject constructor(
     }
 
     private fun acknowledge(purchase: Purchase) {
-        billingClient.acknowledgePurchase(
-            AcknowledgePurchaseParams.newBuilder().setPurchaseToken(purchase.purchaseToken).build(),
-        ) { }
+        runCatching {
+            billingClient.acknowledgePurchase(
+                AcknowledgePurchaseParams.newBuilder().setPurchaseToken(purchase.purchaseToken).build(),
+            ) { }
+        }
     }
 
     companion object {

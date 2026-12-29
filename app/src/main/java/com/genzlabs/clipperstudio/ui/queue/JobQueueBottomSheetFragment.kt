@@ -32,45 +32,56 @@ class JobQueueBottomSheetFragment : BottomSheetDialogFragment() {
     @Inject lateinit var pipelineDao: PipelineDao
 
     override fun onCreateView(inflater: LayoutInflater, container: ViewGroup?, savedInstanceState: Bundle?): View {
-        val scroll = ScrollView(requireContext()).apply {
+        val ctx = requireContext()
+        val scroll = ScrollView(ctx).apply {
             setBackgroundColor(ContextCompat.getColor(context, R.color.cs_bg_sidebar))
         }
-        val box = LinearLayout(requireContext()).apply {
+        val box = LinearLayout(ctx).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(40, 36, 40, 48)
         }
         scroll.addView(box)
 
-        box.addView(TextView(requireContext()).apply {
-            text = "Render & Activity Queue"
-            textSize = 18f
-            setTypeface(typeface, android.graphics.Typeface.BOLD)
-            setTextColor(ContextCompat.getColor(context, R.color.cs_text_primary))
-        })
+        box.addView(
+            TextView(ctx).apply {
+                text = "Render & Activity Queue"
+                textSize = 18f
+                setTypeface(typeface, android.graphics.Typeface.BOLD)
+                setTextColor(ContextCompat.getColor(context, R.color.cs_text_primary))
+            },
+        )
 
         fun addRow(heading: String, detail: String) {
-            box.addView(TextView(requireContext()).apply {
-                text = "$heading\n$detail"
-                setPadding(24, 20, 24, 20)
-                setTextColor(ContextCompat.getColor(context, R.color.cs_text_primary))
-                setBackgroundResource(R.drawable.bg_card)
-            }.apply {
-                layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = 14 }
-            })
+            val c = context ?: return
+            box.addView(
+                TextView(c).apply {
+                    text = "$heading\n$detail"
+                    setPadding(24, 20, 24, 20)
+                    setTextColor(ContextCompat.getColor(c, R.color.cs_text_primary))
+                    setBackgroundResource(R.drawable.bg_card)
+                }.apply {
+                    layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = 14 }
+                },
+            )
         }
 
         viewLifecycleOwner.lifecycleScope.launch {
-            val jobs = jobDao.observeAll().first()
-            val voices = voiceBatchDao.observeAll().first()
-            val scripts = scriptProjectDao.observeAll().first()
-            val pipelines = pipelineDao.observeAll().first()
+            val jobs = runCatching { jobDao.observeAll().first() }.getOrDefault(emptyList())
+            val voices = runCatching { voiceBatchDao.observeAll().first() }.getOrDefault(emptyList())
+            val scripts = runCatching { scriptProjectDao.observeAll().first() }.getOrDefault(emptyList())
+            val pipelines = runCatching { pipelineDao.observeAll().first() }.getOrDefault(emptyList())
+            if (!isAdded || view == null) return@launch
 
             if (jobs.isEmpty() && voices.isEmpty() && scripts.isEmpty() && pipelines.isEmpty()) {
-                box.addView(TextView(requireContext()).apply {
-                    text = "No queued or completed jobs yet."
-                    setPadding(0, 24, 0, 0)
-                    setTextColor(ContextCompat.getColor(context, R.color.cs_text_secondary))
-                })
+                context?.let { c ->
+                    box.addView(
+                        TextView(c).apply {
+                            text = "No queued or completed jobs yet."
+                            setPadding(0, 24, 0, 0)
+                            setTextColor(ContextCompat.getColor(c, R.color.cs_text_secondary))
+                        },
+                    )
+                }
                 return@launch
             }
             jobs.take(8).forEach { j ->

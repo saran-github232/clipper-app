@@ -1,5 +1,6 @@
 package com.genzlabs.clipperstudio.ui.timeline
 
+import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
 import android.os.Handler
@@ -12,7 +13,9 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import androidx.lifecycle.lifecycleScope
 import androidx.media3.common.MediaItem
+import androidx.media3.common.PlaybackException
 import androidx.media3.common.PlaybackParameters
+import androidx.media3.common.Player
 import androidx.media3.exoplayer.ExoPlayer
 import com.genzlabs.clipperstudio.data.db.dao.ProjectDao
 import com.genzlabs.clipperstudio.data.db.entity.ProjectEntity
@@ -32,8 +35,7 @@ import javax.inject.Inject
 
 /**
  * Dedicated ad-free landscape Multitrack Timeline Editor (adapted from Artcraft + Pro Tools).
- * Includes working SeekBar scrubbing, live timecode ticker, live Pro Tools preset previews,
- * unsaved-changes guard, pitch-preserved speed, Room persistence, and Media3 export.
+ * Uses persistable OpenDocument URIs, Player.Listener error reporting, and pause/resume lifecycle.
  */
 @AndroidEntryPoint
 class TimelineEditorActivity : AppCompatActivity() {
@@ -47,36 +49,41 @@ class TimelineEditorActivity : AppCompatActivity() {
     private var project: ProjectEntity? = null
     private var player: ExoPlayer? = null
     private var clipUri: Uri? = null
+    private var clipName: String = ""
     private val speeds = listOf(0.25f, 0.5f, 1.0f, 1.5f, 2.0f, 4.0f)
     private var speedIdx = 2
     private var activePreset = "none"
     private var isDirty = false
     private var draggingSeek = false
+    private var tickerRunning = false
     private val handler = Handler(Looper.getMainLooper())
 
-    private val picker = registerForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
-        if (uri != null) {
-            runCatching { contentResolver.takePersistableUriPermission(uri, android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION) }
-            clipUri = uri
-            player?.setMediaItem(MediaItem.fromUri(uri))
-            player?.prepare()
-            isDirty = true
-            updateStatus()
-        }
+    private val documentPicker = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) loadClipUri(uri)
+    }
+
+    private val fallbackPicker = registerForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
+        if (uri != null) loadClipUri(uri)
     }
 
     private val tick = object : Runnable {
         override fun run() {
             val p = player
-            if (p != null) {
-                val dur = p.duration.coerceAtLeast(0L)
-                val pos = p.currentPosition.coerceAtLeast(0L)
-                if (!draggingSeek && dur > 0L) {
-                    binding.seekTimeline.progress = ((pos * 1000L) / dur).toInt().coerceIn(0, 1000)
-                }
-                binding.btnPlay.text = if (p.isPlaying) "Pause" else "Play"
-                updateStatus(pos, dur)
-                handler.postDelayed(this, 200L)
+            if (p == null || isFinishing || isDestroyed) {
+                tickerRunning = false
+                return
+            }
+            val dur = p.duration.coerceAtLeast(0L)
+            val pos = p.currentPosition.coerceAtLeast(0L)
+            if (!draggingSeek && dur > 0L) {
+                binding.seekTimeline.progress = ((pos * 1000L) / dur).toInt().coerceIn(0, 1000)
+            }
+            binding.btnPlay.text = if (p.isPlaying) "Pause" else "Play"
+            updateStatus(pos, dur)
+            if (p.isPlaying) {
+                handler.postDelayed(this, 250L)
+            } else {
+                tickerRunning = false
             }
         }
     }
@@ -89,10 +96,31 @@ class TimelineEditorActivity : AppCompatActivity() {
         EdgeToEdgeHelper.applySystemBarInsets(binding.root, applyTop = true, applyBottom = true, applySides = true)
 
         val projectId = intent.getStringExtra("project_id").orEmpty()
-        player = ExoPlayer.Builder(this).build().also { binding.playerView.player = it }
+        runCatching {
+            player = ExoPlayer.Builder(this).build().also { exo ->
+                binding.playerView.player = exo
+                exo.addListener(object : Player.Listener {
+                    override fun onIsPlayingChanged(isPlaying: Boolean) {
+                        binding.btnPlay.text = if (isPlaying) "Pause" else "Play"
+                        if (isPlaying) startTicker()
+                    }
+
+                    override fun onPlayerError(error: PlaybackException) {
+                        Toast.makeText(
+                            this@TimelineEditorActivity,
+                            "Preview error: ${error.cause?.message ?: error.errorCodeName}",
+                            Toast.LENGTH_LONG,
+                        ).show()
+                    }
+                })
+            }
+        }.onFailure {
+            Toast.makeText(this, "Player init failed: ${it.message ?: "unknown"}", Toast.LENGTH_LONG).show()
+        }
 
         lifecycleScope.launch {
             project = projectDao.findById(projectId)
+            if (isFinishing || isDestroyed) return@launch
             binding.tvProjectTitle.text = project?.name ?: "Untitled Sequence"
             project?.timelineJson?.let { raw ->
                 runCatching {
@@ -103,9 +131,11 @@ class TimelineEditorActivity : AppCompatActivity() {
                     player?.playbackParameters = PlaybackParameters(speeds[speedIdx])
                     binding.btnSpeed.text = "Speed ${speeds[speedIdx]}x"
                     val uriStr = o.optString("clipUri")
+                    clipName = o.optString("clipName", "")
                     if (uriStr.isNotBlank()) {
-                        clipUri = Uri.parse(uriStr)
-                        player?.setMediaItem(MediaItem.fromUri(clipUri!!))
+                        val parsed = Uri.parse(uriStr)
+                        clipUri = parsed
+                        player?.setMediaItem(MediaItem.fromUri(parsed))
                         player?.prepare()
                     }
                 }
@@ -130,10 +160,20 @@ class TimelineEditorActivity : AppCompatActivity() {
 
         binding.btnBack.setOnClickListener { confirmExit() }
         binding.btnImportClip.setOnClickListener {
-            picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.VideoOnly))
+            val ok = runCatching { documentPicker.launch(arrayOf("video/*")) }.isSuccess
+            if (!ok) {
+                runCatching { fallbackPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.VideoOnly)) }
+                    .onFailure { Toast.makeText(this, "No video picker found.", Toast.LENGTH_SHORT).show() }
+            }
         }
         binding.btnPlay.setOnClickListener {
-            player?.let { if (it.isPlaying) it.pause() else it.play() }
+            player?.let {
+                if (it.isPlaying) it.pause() else {
+                    if (it.playbackState == Player.STATE_ENDED) it.seekTo(0L)
+                    it.play()
+                    startTicker()
+                }
+            }
         }
         binding.btnPresetFade.setOnClickListener { applyPreset("fade") }
         binding.btnPresetAudioFade.setOnClickListener { applyPreset("audio_fade") }
@@ -171,15 +211,46 @@ class TimelineEditorActivity : AppCompatActivity() {
                         frameId = project?.frameId ?: "9:16",
                     )
                     MediaStoreExporter.saveVideoToGallery(this@TimelineEditorActivity, outFile, outFile.name)
-                    Toast.makeText(this@TimelineEditorActivity, "Exported ${outFile.name} to Movies/ClipperStudio", Toast.LENGTH_LONG).show()
+                    if (!isFinishing && !isDestroyed) {
+                        Toast.makeText(this@TimelineEditorActivity, "Exported ${outFile.name} to Movies/ClipperStudio", Toast.LENGTH_LONG).show()
+                    }
                 }.onFailure {
-                    Toast.makeText(this@TimelineEditorActivity, it.message ?: "Export failed.", Toast.LENGTH_LONG).show()
+                    if (!isFinishing && !isDestroyed) {
+                        Toast.makeText(this@TimelineEditorActivity, it.message ?: "Export failed.", Toast.LENGTH_LONG).show()
+                    }
                 }
-                binding.btnExportSequence.isEnabled = true
+                if (!isFinishing && !isDestroyed) binding.btnExportSequence.isEnabled = true
             }
         }
+    }
 
-        handler.post(tick)
+    private fun loadClipUri(uri: Uri) {
+        runCatching { contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION) }
+        lifecycleScope.launch {
+            runCatching {
+                val info = mediaProbe.resolveDisplayInfo(uri)
+                clipUri = uri
+                clipName = info.displayName
+                player?.setMediaItem(MediaItem.fromUri(uri))
+                player?.prepare()
+                isDirty = true
+                updateStatus()
+            }.onFailure {
+                Toast.makeText(this@TimelineEditorActivity, "Import failed: ${it.message ?: "invalid video"}", Toast.LENGTH_LONG).show()
+            }
+        }
+    }
+
+    private fun startTicker() {
+        if (!tickerRunning && !isFinishing && !isDestroyed) {
+            tickerRunning = true
+            handler.post(tick)
+        }
+    }
+
+    private fun stopTicker() {
+        tickerRunning = false
+        handler.removeCallbacks(tick)
     }
 
     private fun applyPreset(name: String) {
@@ -203,13 +274,16 @@ class TimelineEditorActivity : AppCompatActivity() {
             .put("preset", activePreset)
             .put("speed", speeds[speedIdx])
             .put("clipUri", clipUri?.toString().orEmpty())
+            .put("clipName", clipName)
             .toString()
         lifecycleScope.launch {
             val updated = p.copy(timelineJson = json, updatedAt = System.currentTimeMillis())
             projectDao.upsert(updated)
             project = updated
             isDirty = false
-            if (showToast) Toast.makeText(this@TimelineEditorActivity, "Project saved locally.", Toast.LENGTH_SHORT).show()
+            if (showToast && !isFinishing && !isDestroyed) {
+                Toast.makeText(this@TimelineEditorActivity, "Project saved locally.", Toast.LENGTH_SHORT).show()
+            }
             onDone?.invoke()
         }
     }
@@ -229,14 +303,26 @@ class TimelineEditorActivity : AppCompatActivity() {
     }
 
     private fun updateStatus(posMs: Long = 0L, durMs: Long = 0L) {
-        val clipState = if (clipUri != null) "Loaded" else "Empty"
+        val clipState = if (clipUri != null) clipName.ifBlank { "Loaded" } else "Empty"
         val tc = if (durMs > 0L) "${TimecodeFormatter.formatMs(posMs)} / ${TimecodeFormatter.formatMs(durMs)}" else "00:00:00.000"
         binding.tvTimelineStatus.text = "$tc · V1: $clipState · Preset: $activePreset · Speed ${speeds[speedIdx]}x"
     }
 
+    override fun onPause() {
+        stopTicker()
+        runCatching { player?.pause() }
+        super.onPause()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        if (player?.isPlaying == true) startTicker()
+    }
+
     override fun onDestroy() {
+        stopTicker()
         handler.removeCallbacksAndMessages(null)
-        player?.release()
+        runCatching { player?.release() }
         player = null
         super.onDestroy()
     }

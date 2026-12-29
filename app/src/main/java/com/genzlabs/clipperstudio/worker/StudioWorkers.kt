@@ -36,7 +36,7 @@ class CacheCleanupWorker @AssistedInject constructor(
     @Assisted params: WorkerParameters,
     private val jobDao: JobDao,
 ) : CoroutineWorker(appContext, params) {
-    override suspend fun doWork(): Result {
+    override suspend fun doWork(): Result = runCatching {
         val cutoff = System.currentTimeMillis() - 86_400_000L
         val previewDir = File(applicationContext.cacheDir, "clipper-previews")
         jobDao.findExpired(cutoff).forEach { job ->
@@ -44,8 +44,11 @@ class CacheCleanupWorker @AssistedInject constructor(
             jobDao.upsert(job.copy(status = "expired", outputsJson = "[]", message = "Temporary preview expired after 24h."))
         }
         previewDir.listFiles()?.filter { it.isFile && it.lastModified() < cutoff }?.forEach { it.delete() }
-        return Result.success()
-    }
+        // Clean stale fallback-copied imports older than 24h.
+        val importDir = File(applicationContext.cacheDir, "clipper-imports")
+        importDir.listFiles()?.filter { it.isFile && it.lastModified() < cutoff }?.forEach { it.delete() }
+        Result.success()
+    }.getOrElse { Result.success() }
 }
 
 @HiltWorker
@@ -62,27 +65,42 @@ class BatchClipWorker @AssistedInject constructor(
     override suspend fun doWork(): Result {
         val jobId = inputData.getString("job_id") ?: return Result.failure()
         val job = jobDao.findById(jobId) ?: return Result.failure()
-        val media = mediaDao.findById(job.mediaId) ?: return Result.failure()
+        val media = mediaDao.findById(job.mediaId) ?: run {
+            jobDao.upsert(job.copy(status = "failed", message = "Source video record is missing. Re-import the video."))
+            return Result.failure()
+        }
 
         if (overlayRenderer.freeBytes() < ClipPlanner.MIN_FREE_SPACE_BYTES) {
             jobDao.upsert(job.copy(status = "failed", message = "At least 512 MB of free storage is required."))
             return Result.failure()
         }
 
-        setForeground(createForegroundInfo("Rendering ${job.name}…", 0))
-        val outDir = overlayRenderer.getPreviewDir(job.id)
-        val sourceUri = Uri.parse(media.sourceUri)
         val clips = parseClips(job.clipsJson)
+        if (clips.isEmpty()) {
+            jobDao.upsert(job.copy(status = "failed", message = "No clip ranges to render."))
+            return Result.failure()
+        }
+
+        // Android 14/15 OEM ROMs (incl. Vivo Funtouch OS) can block FGS promotion if notifications are denied.
+        runCatching { setForeground(createForegroundInfo("Rendering ${job.name}…", 0)) }
+
+        val outDir = overlayRenderer.getPreviewDir(job.id)
+        val sourceUri = media.localPath?.takeIf { File(it).exists() }?.let { Uri.fromFile(File(it)) } ?: Uri.parse(media.sourceUri)
         val cues = runCatching { SrtParser.parseSrt(job.srtText) }.getOrDefault(emptyList())
         val customLabels = parseLabels(job.clipLabelsJson)
         val outputs = JSONArray()
+        var lastProgressEmitMs = 0L
 
         return try {
-            jobDao.upsert(job.copy(status = "running", progress = 0f, updatedAt = System.currentTimeMillis()))
+            jobDao.upsert(job.copy(status = "running", progress = 0f, message = "Starting render…", updatedAt = System.currentTimeMillis()))
             if (job.workflow == "merge") {
                 val mergedFile = File(outDir, "Merged.mp4")
                 media3Engine.mergeClips(sourceUri, clips, mergedFile, job.frameId, job.frameFit) { p ->
-                    setProgressAsync(workDataOf("progress" to p))
+                    val now = System.currentTimeMillis()
+                    if (p >= 1f || now - lastProgressEmitMs >= 400L) {
+                        lastProgressEmitMs = now
+                        setProgressAsync(workDataOf("progress" to p))
+                    }
                 }
                 outputs.put(JSONObject().put("name", "Merged.mp4").put("path", mergedFile.absolutePath).put("durationSec", clips.sumOf { it.durationSec }))
             } else {
@@ -109,6 +127,14 @@ class BatchClipWorker @AssistedInject constructor(
                             frameFit = job.frameFit,
                             labelText = label,
                             labelPosition = job.labelPosition,
+                            onProgress = { subP ->
+                                val now = System.currentTimeMillis()
+                                if (now - lastProgressEmitMs >= 500L) {
+                                    lastProgressEmitMs = now
+                                    val overall = (idx + subP) / clips.size.coerceAtLeast(1)
+                                    setProgressAsync(workDataOf("progress" to overall))
+                                }
+                            },
                         )
                     }
                     val srtName = if (cues.isNotEmpty()) {
@@ -128,17 +154,20 @@ class BatchClipWorker @AssistedInject constructor(
                             .put("durationSec", clip.durationSec),
                     )
                     val progress = (idx + 1).toFloat() / clips.size.coerceAtLeast(1)
-                    jobDao.upsert(job.copy(status = "running", progress = progress, outputsJson = outputs.toString(), updatedAt = System.currentTimeMillis()))
+                    jobDao.upsert(job.copy(status = "running", progress = progress, outputsJson = outputs.toString(), message = "Rendered ${idx + 1}/${clips.size}", updatedAt = System.currentTimeMillis()))
                     setProgressAsync(workDataOf("progress" to progress))
-                    setForeground(createForegroundInfo("Rendered ${idx + 1}/${clips.size} clips", (progress * 100).toInt()))
+                    runCatching { setForeground(createForegroundInfo("Rendered ${idx + 1}/${clips.size} clips", (progress * 100).toInt())) }
                 }
             }
             jobDao.upsert(job.copy(status = "completed", progress = 1f, outputsJson = outputs.toString(), message = "Export complete. Ready for review.", updatedAt = System.currentTimeMillis()))
-            auditLogger.log("batch", "render_${job.workflow}", "completed", "${clips.size} clip(s) · ${job.platformLabel.ifBlank { job.frameId }}")
+            runCatching { auditLogger.log("batch", "render_${job.workflow}", "completed", "${clips.size} clip(s) · ${job.platformLabel.ifBlank { job.frameId }}") }
             Result.success()
+        } catch (oom: OutOfMemoryError) {
+            jobDao.upsert(job.copy(status = "failed", outputsJson = outputs.toString(), message = "Out of memory during render. Try 720p or Original copy mode.", updatedAt = System.currentTimeMillis()))
+            Result.failure()
         } catch (e: Exception) {
             jobDao.upsert(job.copy(status = "failed", outputsJson = outputs.toString(), message = e.message?.take(300) ?: "Render failed.", updatedAt = System.currentTimeMillis()))
-            auditLogger.log("batch", "render_${job.workflow}", "failed", e.message ?: "unknown")
+            runCatching { auditLogger.log("batch", "render_${job.workflow}", "failed", e.message ?: "unknown") }
             Result.failure()
         }
     }
@@ -189,13 +218,20 @@ class VoiceBatchWorker @AssistedInject constructor(
             voiceBatchDao.upsert(batch.copy(status = "failed", message = "Voice consent confirmation is required."))
             return Result.failure()
         }
-        val items = JSONArray(batch.itemsJson)
+        val items = runCatching { JSONArray(batch.itemsJson) }.getOrNull() ?: run {
+            voiceBatchDao.upsert(batch.copy(status = "failed", message = "Invalid batch items list."))
+            return Result.failure()
+        }
+        if (items.length() == 0) {
+            voiceBatchDao.upsert(batch.copy(status = "failed", message = "No videos in this voice batch."))
+            return Result.failure()
+        }
         val outDir = overlayRenderer.getPreviewDir("voice-batches/$batchId")
         val preset = StudioCatalog.voiceById(batch.presetId)
         val pitch = if (batch.customPitchRatio > 0f) batch.customPitchRatio else preset.pitchRatio
         val renderedFiles = mutableListOf<File>()
 
-        voiceBatchDao.upsert(batch.copy(status = "running", progress = 0f))
+        voiceBatchDao.upsert(batch.copy(status = "running", progress = 0f, message = "Starting voice transform…"))
         return try {
             for (i in 0 until items.length()) {
                 if (isStopped) break
@@ -208,13 +244,16 @@ class VoiceBatchWorker @AssistedInject constructor(
                 item.put("status", "completed").put("outputPath", outFile.absolutePath).put("aiVoiceReplaced", true)
                 renderedFiles.add(outFile)
                 val p = (i + 1).toFloat() / items.length().coerceAtLeast(1)
-                voiceBatchDao.upsert(batch.copy(status = "running", progress = p, itemsJson = items.toString()))
+                voiceBatchDao.upsert(batch.copy(status = "running", progress = p, itemsJson = items.toString(), message = "Processed ${i + 1}/${items.length()}"))
                 setProgressAsync(workDataOf("progress" to p))
             }
             val zipFile = if (renderedFiles.isNotEmpty()) ZipBundler.bundle(renderedFiles, File(outDir, "voice-batch-$batchId.zip")) else null
             voiceBatchDao.upsert(batch.copy(status = "completed", progress = 1f, itemsJson = items.toString(), zipPath = zipFile?.absolutePath, message = "Processed ${renderedFiles.size} video(s) with ai_voice_replaced:true."))
-            auditLogger.log("voice_studio", "batch_voice_transform", "completed", "count=${renderedFiles.size} preset=${batch.presetId} aiVoiceReplaced=true")
+            runCatching { auditLogger.log("voice_studio", "batch_voice_transform", "completed", "count=${renderedFiles.size} preset=${batch.presetId} aiVoiceReplaced=true") }
             Result.success()
+        } catch (oom: OutOfMemoryError) {
+            voiceBatchDao.upsert(batch.copy(status = "failed", itemsJson = items.toString(), message = "Out of memory processing voice batch. Try fewer or shorter videos."))
+            Result.failure()
         } catch (e: Exception) {
             voiceBatchDao.upsert(batch.copy(status = "failed", itemsJson = items.toString(), message = e.message?.take(300) ?: "Voice batch failed."))
             Result.failure()

@@ -44,6 +44,7 @@
         android:layout_width="match_parent"
         android:layout_height="220dp"
         android:background="@color/cs_black"
+        app:surface_type="texture_view"
         app:use_controller="true" />
 
     <androidx.core.widget.NestedScrollView

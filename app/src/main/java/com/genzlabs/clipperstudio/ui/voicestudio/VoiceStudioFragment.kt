@@ -1,5 +1,6 @@
 package com.genzlabs.clipperstudio.ui.voicestudio
 
+import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
 import android.view.LayoutInflater
@@ -14,6 +15,7 @@ import android.widget.Toast
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.content.ContextCompat
+import androidx.core.content.FileProvider
 import androidx.fragment.app.Fragment
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
@@ -29,10 +31,13 @@ import com.genzlabs.clipperstudio.databinding.FragmentVoiceStudioBinding
 import com.genzlabs.clipperstudio.domain.model.StudioCatalog
 import com.genzlabs.clipperstudio.media.MediaProbe
 import com.genzlabs.clipperstudio.worker.VoiceBatchWorker
+import com.google.android.material.button.MaterialButton
 import dagger.hilt.android.AndroidEntryPoint
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
 import org.json.JSONArray
 import org.json.JSONObject
+import java.io.File
 import java.util.UUID
 import javax.inject.Inject
 
@@ -47,11 +52,18 @@ class VoiceStudioFragment : Fragment() {
 
     private val selectedUris = mutableListOf<Uri>()
     private var pitchRatio = 0.84f
+    private var lastBatchesKey = ""
 
-    private val picker = registerForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(50)) { uris ->
+    private val docMultiPicker = registerForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
         selectedUris.clear()
         selectedUris.addAll(uris.take(50))
-        binding.tvSelectedCount.text = "${selectedUris.size} / 50 videos selected"
+        _binding?.tvSelectedCount?.text = "${selectedUris.size} / 50 videos selected"
+    }
+
+    private val fallbackMultiPicker = registerForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(50)) { uris ->
+        selectedUris.clear()
+        selectedUris.addAll(uris.take(50))
+        _binding?.tvSelectedCount?.text = "${selectedUris.size} / 50 videos selected"
     }
 
     override fun onCreateView(inflater: LayoutInflater, container: ViewGroup?, savedInstanceState: Bundle?): View {
@@ -61,7 +73,12 @@ class VoiceStudioFragment : Fragment() {
 
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         binding.btnPickVideos.setOnClickListener {
-            picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.VideoOnly))
+            val ok = runCatching { docMultiPicker.launch(arrayOf("video/*")) }.isSuccess
+            if (!ok) {
+                runCatching {
+                    fallbackMultiPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.VideoOnly))
+                }.onFailure { toast("No video picker found.") }
+            }
         }
 
         binding.spVoicePreset.adapter = ArrayAdapter(
@@ -71,9 +88,11 @@ class VoiceStudioFragment : Fragment() {
         )
         binding.spVoicePreset.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
             override fun onItemSelected(parent: AdapterView<*>?, v: View?, pos: Int, id: Long) {
-                pitchRatio = StudioCatalog.VOICE_PRESETS[pos].pitchRatio
-                binding.seekPitch.progress = ((pitchRatio - 0.65f) * 100f).toInt().coerceIn(0, 85)
-                binding.tvPitchLabel.text = "Pitch ratio: %.2fx (0.65x – 1.50x)".format(pitchRatio)
+                val b = _binding ?: return
+                val safePos = pos.coerceIn(0, StudioCatalog.VOICE_PRESETS.lastIndex)
+                pitchRatio = StudioCatalog.VOICE_PRESETS[safePos].pitchRatio
+                b.seekPitch.progress = ((pitchRatio - 0.65f) * 100f).toInt().coerceIn(0, 85)
+                b.tvPitchLabel.text = "Pitch ratio: %.2fx (0.65x – 1.50x)".format(pitchRatio)
             }
             override fun onNothingSelected(parent: AdapterView<*>?) = Unit
         }
@@ -82,7 +101,7 @@ class VoiceStudioFragment : Fragment() {
             override fun onProgressChanged(s: SeekBar?, progress: Int, fromUser: Boolean) {
                 if (fromUser) {
                     pitchRatio = (0.65f + progress / 100f).coerceIn(0.65f, 1.50f)
-                    binding.tvPitchLabel.text = "Pitch ratio: %.2fx (0.65x – 1.50x)".format(pitchRatio)
+                    _binding?.tvPitchLabel?.text = "Pitch ratio: %.2fx (0.65x – 1.50x)".format(pitchRatio)
                 }
             }
             override fun onStartTrackingTouch(s: SeekBar?) = Unit
@@ -99,46 +118,67 @@ class VoiceStudioFragment : Fragment() {
                 return@setOnClickListener
             }
             val start = { enqueueBatch() }
-            if (selectedUris.size > 5 && !adManager.isAdFree) {
-                adManager.showRewarded(requireActivity(), onRewarded = start, onUnavailable = start)
+            val act = activity
+            if (selectedUris.size > 5 && !adManager.isAdFree && act != null) {
+                adManager.showRewarded(act, onRewarded = start, onUnavailable = start)
             } else start()
         }
 
         viewLifecycleOwner.lifecycleScope.launch {
             viewLifecycleOwner.repeatOnLifecycle(Lifecycle.State.STARTED) {
-                voiceBatchDao.observeAll().collect { batches ->
-                    binding.llBatches.removeAllViews()
-                    batches.forEach { b ->
-                        val card = LinearLayout(requireContext()).apply {
+                voiceBatchDao.observeAll().distinctUntilChanged().collect { batches ->
+                    val b = _binding ?: return@collect
+                    val key = batches.joinToString("|") { "${it.id}:${it.status}:${(it.progress * 100).toInt()}:${it.zipPath}" }
+                    if (key == lastBatchesKey) return@collect
+                    lastBatchesKey = key
+                    b.llBatches.removeAllViews()
+                    val ctx = context ?: return@collect
+                    batches.forEach { batch ->
+                        val card = LinearLayout(ctx).apply {
                             orientation = LinearLayout.VERTICAL
                             setPadding(24, 20, 24, 20)
                             setBackgroundResource(R.drawable.bg_card)
-                            addView(TextView(context).apply {
-                                text = "${StudioCatalog.voiceById(b.presetId).label} · ${b.status.uppercase()} (${(b.progress * 100).toInt()}%)\n${b.message}"
-                                setTextColor(ContextCompat.getColor(context, R.color.cs_text_primary))
-                            })
-                            val zipPath = b.zipPath
-                            if (!zipPath.isNullOrBlank() && java.io.File(zipPath).exists()) {
-                                addView(com.google.android.material.button.MaterialButton(context, null, com.google.android.material.R.attr.materialButtonOutlinedStyle).apply {
-                                    text = "Share / Save Batch ZIP"
-                                    setOnClickListener {
-                                        val uri = androidx.core.content.FileProvider.getUriForFile(
-                                            requireContext(),
-                                            "${requireContext().packageName}.fileprovider",
-                                            java.io.File(zipPath),
-                                        )
-                                        startActivity(android.content.Intent.createChooser(android.content.Intent(android.content.Intent.ACTION_SEND).apply {
-                                            type = "application/zip"
-                                            putExtra(android.content.Intent.EXTRA_STREAM, uri)
-                                            addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                                        }, "Export Voice Studio ZIP"))
-                                    }
-                                })
+                            addView(
+                                TextView(ctx).apply {
+                                    text = "${StudioCatalog.voiceById(batch.presetId).label} · ${batch.status.uppercase()} (${(batch.progress * 100).toInt()}%)\n${batch.message}"
+                                    setTextColor(ContextCompat.getColor(ctx, R.color.cs_text_primary))
+                                },
+                            )
+                            val zipPath = batch.zipPath
+                            if (!zipPath.isNullOrBlank() && File(zipPath).exists()) {
+                                addView(
+                                    MaterialButton(ctx, null, com.google.android.material.R.attr.materialButtonOutlinedStyle).apply {
+                                        text = "Share / Save Batch ZIP"
+                                        setOnClickListener {
+                                            runCatching {
+                                                val uri = FileProvider.getUriForFile(
+                                                    ctx,
+                                                    "${ctx.packageName}.fileprovider",
+                                                    File(zipPath),
+                                                )
+                                                startActivity(
+                                                    Intent.createChooser(
+                                                        Intent(Intent.ACTION_SEND).apply {
+                                                            type = "application/zip"
+                                                            putExtra(Intent.EXTRA_STREAM, uri)
+                                                            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                                                        },
+                                                        "Export Voice Studio ZIP",
+                                                    ),
+                                                )
+                                            }.onFailure {
+                                                toast("Share failed: ${it.message ?: "unknown error"}")
+                                            }
+                                        }
+                                    },
+                                )
                             }
                         }
-                        binding.llBatches.addView(card.apply {
-                            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { bottomMargin = 10 }
-                        })
+                        b.llBatches.addView(
+                            card.apply {
+                                layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { bottomMargin = 10 }
+                            },
+                        )
                     }
                 }
             }
@@ -146,51 +186,68 @@ class VoiceStudioFragment : Fragment() {
     }
 
     private fun enqueueBatch() {
-        val preset = StudioCatalog.VOICE_PRESETS[binding.spVoicePreset.selectedItemPosition]
+        val b = _binding ?: return
+        val presetIdx = b.spVoicePreset.selectedItemPosition.coerceIn(0, StudioCatalog.VOICE_PRESETS.lastIndex)
+        val preset = StudioCatalog.VOICE_PRESETS[presetIdx]
+        val snapshot = selectedUris.toList()
+        val appCtx = requireContext().applicationContext
+        b.btnStartVoiceBatch.isEnabled = false
+        b.tvSelectedCount.text = "Inspecting ${snapshot.size} video(s)…"
+
         viewLifecycleOwner.lifecycleScope.launch {
-            val arr = JSONArray()
-            var skippedNoAudio = 0
-            selectedUris.forEachIndexed { idx, uri ->
-                runCatching { requireContext().contentResolver.takePersistableUriPermission(uri, android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION) }
-                val meta = mediaProbe.probe(uri)
-                if (!meta.hasAudio) {
-                    skippedNoAudio += 1
-                    return@forEachIndexed
+            runCatching {
+                val arr = JSONArray()
+                var skippedNoAudio = 0
+                snapshot.forEachIndexed { idx, uri ->
+                    runCatching { appCtx.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION) }
+                    val info = mediaProbe.resolveDisplayInfo(uri)
+                    val meta = runCatching { mediaProbe.probe(uri, info.sizeBytes) }.getOrNull()
+                    if (meta == null || !meta.hasAudio) {
+                        skippedNoAudio += 1
+                        return@forEachIndexed
+                    }
+                    arr.put(
+                        JSONObject()
+                            .put("index", idx + 1)
+                            .put("name", info.displayName)
+                            .put("uri", uri.toString())
+                            .put("durationMs", (meta.durationSec * 1000).toLong().coerceAtLeast(1000L))
+                            .put("status", "queued"),
+                    )
                 }
-                arr.put(
-                    JSONObject()
-                        .put("index", idx + 1)
-                        .put("name", uri.lastPathSegment?.substringAfterLast('/') ?: "clip_${idx + 1}.mp4")
-                        .put("uri", uri.toString())
-                        .put("durationMs", (meta.durationSec * 1000).toLong().coerceAtLeast(1000L))
-                        .put("status", "queued"),
+                if (arr.length() == 0) {
+                    if (isAdded) toast("None of the selected videos have a readable audio track.")
+                    return@runCatching
+                }
+                val batch = VoiceBatchEntity(
+                    id = UUID.randomUUID().toString(),
+                    presetId = preset.id,
+                    customPitchRatio = pitchRatio,
+                    consentConfirmed = true,
+                    itemsJson = arr.toString(),
                 )
+                voiceBatchDao.upsert(batch)
+                WorkManager.getInstance(appCtx).enqueue(
+                    OneTimeWorkRequestBuilder<VoiceBatchWorker>()
+                        .setInputData(workDataOf("batch_id" to batch.id))
+                        .build(),
+                )
+                val note = if (skippedNoAudio > 0) " (skipped $skippedNoAudio silent/unreadable)" else ""
+                if (isAdded) toast("Queued ${arr.length()} video(s) for voice transformation.$note")
+            }.onFailure {
+                if (isAdded) toast(it.message ?: "Failed to queue voice batch.")
             }
-            if (arr.length() == 0) {
-                toast("None of the selected videos have an audio track.")
-                return@launch
-            }
-            val batch = VoiceBatchEntity(
-                id = UUID.randomUUID().toString(),
-                presetId = preset.id,
-                customPitchRatio = pitchRatio,
-                consentConfirmed = true,
-                itemsJson = arr.toString(),
-            )
-            voiceBatchDao.upsert(batch)
-            WorkManager.getInstance(requireContext()).enqueue(
-                OneTimeWorkRequestBuilder<VoiceBatchWorker>()
-                    .setInputData(workDataOf("batch_id" to batch.id))
-                    .build(),
-            )
-            val note = if (skippedNoAudio > 0) " (skipped $skippedNoAudio silent video(s))" else ""
-            toast("Queued ${arr.length()} video(s) for voice transformation.$note")
+            _binding?.tvSelectedCount?.text = "${selectedUris.size} / 50 videos selected"
+            _binding?.btnStartVoiceBatch?.isEnabled = true
         }
     }
 
-    private fun toast(msg: String) = Toast.makeText(requireContext(), msg, Toast.LENGTH_SHORT).show()
+    private fun toast(msg: String) {
+        context?.let { Toast.makeText(it, msg, Toast.LENGTH_SHORT).show() }
+    }
 
     override fun onDestroyView() {
+        lastBatchesKey = ""
         super.onDestroyView()
         _binding = null
     }

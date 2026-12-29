@@ -53,13 +53,52 @@
             android:layout_marginTop="12dp"
             android:visibility="gone" />
 
-        <!-- ExoPlayer Preview -->
+        <com.google.android.material.card.MaterialCardView
+            android:id="@+id/cardImportError"
+            style="@style/Widget.Clipper.Card"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="10dp"
+            android:visibility="gone"
+            app:cardBackgroundColor="@color/cs_danger_soft"
+            app:strokeColor="@color/cs_danger">
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:gravity="center_vertical"
+                android:orientation="horizontal"
+                android:padding="12dp">
+
+                <TextView
+                    android:id="@+id/tvImportError"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:textColor="@color/cs_danger"
+                    android:textSize="12sp" />
+
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/btnDismissError"
+                    style="@style/Widget.Clipper.Button.Secondary"
+                    android:layout_width="wrap_content"
+                    android:layout_height="36dp"
+                    android:layout_marginStart="8dp"
+                    android:minWidth="0dp"
+                    android:paddingHorizontal="10dp"
+                    android:text="OK"
+                    android:textSize="11sp" />
+            </LinearLayout>
+        </com.google.android.material.card.MaterialCardView>
+
+        <!-- ExoPlayer Preview (texture_view prevents lag/flicker inside NestedScrollView) -->
         <androidx.media3.ui.PlayerView
             android:id="@+id/playerView"
             android:layout_width="match_parent"
             android:layout_height="210dp"
             android:layout_marginTop="12dp"
             android:background="@color/cs_black"
+            app:surface_type="texture_view"
             app:use_controller="false" />
 
         <TextView

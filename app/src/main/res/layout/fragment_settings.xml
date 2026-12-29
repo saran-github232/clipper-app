@@ -320,6 +320,14 @@
                     android:layout_height="wrap_content"
                     android:layout_marginTop="8dp"
                     android:text="Legal, Terms, Privacy &amp; MIT License" />
+
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/btnViewCrashLog"
+                    style="@style/Widget.Clipper.Button.Secondary"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="8dp"
+                    android:text="Diagnostics: View Last Crash Log" />
             </LinearLayout>
         </com.google.android.material.card.MaterialCardView>
 

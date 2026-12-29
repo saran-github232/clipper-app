@@ -20,6 +20,7 @@ import com.genzlabs.clipperstudio.ui.common.EdgeToEdgeHelper
 import com.genzlabs.clipperstudio.ui.onboarding.OnboardingActivity
 import com.genzlabs.clipperstudio.ui.queue.JobQueueBottomSheetFragment
 import com.genzlabs.clipperstudio.ui.search.QuickJumpDialogFragment
+import com.google.android.gms.ads.AdView
 import dagger.hilt.android.AndroidEntryPoint
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
@@ -29,6 +30,8 @@ import javax.inject.Inject
 class MainActivity : AppCompatActivity() {
 
     private lateinit var binding: ActivityMainBinding
+    private var bannerAdView: AdView? = null
+    private var canShowAdsNow = false
 
     @Inject lateinit var userPreferences: UserPreferences
     @Inject lateinit var adConsentManager: AdConsentManager
@@ -59,46 +62,82 @@ class MainActivity : AppCompatActivity() {
         binding.bottomNav.setupWithNavController(navController)
 
         binding.btnQuickJump.setOnClickListener {
-            QuickJumpDialogFragment().show(supportFragmentManager, "quick_jump")
+            if (!supportFragmentManager.isStateSaved) {
+                QuickJumpDialogFragment().show(supportFragmentManager, "quick_jump")
+            }
         }
         binding.btnJobQueue.setOnClickListener {
-            JobQueueBottomSheetFragment().show(supportFragmentManager, "job_queue")
+            if (!supportFragmentManager.isStateSaved) {
+                JobQueueBottomSheetFragment().show(supportFragmentManager, "job_queue")
+            }
         }
 
         navController.addOnDestinationChangedListener { _, dest, _ ->
-            val showBanner = dest.id in adAllowedDestinations && !adManager.isAdFree
-            binding.adBannerContainer.visibility = if (showBanner) View.VISIBLE else View.GONE
-            if (showBanner && binding.adBannerContainer.childCount == 0) {
-                runCatching { adManager.attachAdaptiveBanner(this, binding.adBannerContainer) }
-            }
+            updateBannerVisibility(dest.id)
         }
 
         lifecycleScope.launch {
-            val prefs = userPreferences.preferences.first()
-            adManager.isAdFree = prefs.isProUnlocked
-            billingManager.connectAndRestore()
-            if (!prefs.onboardingDone) {
-                startActivity(Intent(this@MainActivity, OnboardingActivity::class.java))
-                finish()
+            val prefs = runCatching { userPreferences.preferences.first() }.getOrNull()
+            if (prefs == null || !prefs.onboardingDone) {
+                if (!isFinishing && !isDestroyed) {
+                    startActivity(Intent(this@MainActivity, OnboardingActivity::class.java))
+                    finish()
+                }
                 return@launch
             }
+            adManager.isAdFree = prefs.isProUnlocked
+            billingManager.connectAndRestore()
+            if (isFinishing || isDestroyed) return@launch
+
             adConsentManager.gatherConsent(this@MainActivity) { canRequest ->
+                if (isFinishing || isDestroyed) return@gatherConsent
+                canShowAdsNow = canRequest
                 adManager.initialize(canRequest)
-                if (canRequest && !adManager.isAdFree && navController.currentDestination?.id in adAllowedDestinations) {
-                    binding.adBannerContainer.visibility = View.VISIBLE
-                    runCatching { adManager.attachAdaptiveBanner(this@MainActivity, binding.adBannerContainer) }
-                }
+                updateBannerVisibility(navController.currentDestination?.id)
             }
         }
+    }
+
+    private fun updateBannerVisibility(destId: Int?) {
+        val showBanner = canShowAdsNow && destId != null && destId in adAllowedDestinations && !adManager.isAdFree
+        if (showBanner) {
+            binding.adBannerContainer.visibility = View.VISIBLE
+            if (bannerAdView == null) {
+                bannerAdView = adManager.attachAdaptiveBanner(this, binding.adBannerContainer)
+            } else {
+                runCatching { bannerAdView?.resume() }
+            }
+        } else {
+            runCatching { bannerAdView?.pause() }
+            binding.adBannerContainer.visibility = View.GONE
+        }
+    }
+
+    override fun onPause() {
+        runCatching { bannerAdView?.pause() }
+        super.onPause()
     }
 
     override fun onResume() {
         super.onResume()
         lifecycleScope.launch {
             if (adManager.refreshAdFreeStatus()) {
-                binding.adBannerContainer.removeAllViews()
+                destroyBanner()
                 binding.adBannerContainer.visibility = View.GONE
+            } else if (binding.adBannerContainer.visibility == View.VISIBLE) {
+                runCatching { bannerAdView?.resume() }
             }
         }
+    }
+
+    private fun destroyBanner() {
+        runCatching { bannerAdView?.destroy() }
+        bannerAdView = null
+        binding.adBannerContainer.removeAllViews()
+    }
+
+    override fun onDestroy() {
+        destroyBanner()
+        super.onDestroy()
     }
 }

@@ -30,29 +30,35 @@ class QuickJumpDialogFragment : DialogFragment() {
     )
 
     override fun onCreateDialog(savedInstanceState: Bundle?): Dialog {
-        val root = LinearLayout(requireContext()).apply {
+        val ctx = requireContext()
+        val root = LinearLayout(ctx).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(32, 24, 32, 24)
             setBackgroundColor(ContextCompat.getColor(context, R.color.cs_bg_card))
         }
-        val search = EditText(requireContext()).apply {
+        val search = EditText(ctx).apply {
             hint = "Jump to studio or tool…"
             setTextColor(ContextCompat.getColor(context, R.color.cs_text_primary))
             setHintTextColor(ContextCompat.getColor(context, R.color.cs_text_muted))
         }
-        val listBox = LinearLayout(requireContext()).apply { orientation = LinearLayout.VERTICAL }
+        val listBox = LinearLayout(ctx).apply { orientation = LinearLayout.VERTICAL }
         fun render(q: String) {
+            val c = context ?: return
             listBox.removeAllViews()
             commands.filter { it.first.contains(q, true) || it.second.contains(q, true) }.forEach { (label, hint, destId) ->
-                val row = TextView(requireContext()).apply {
+                val row = TextView(c).apply {
                     text = "$label\n$hint"
                     textSize = 14f
                     setPadding(16, 20, 16, 20)
-                    setTextColor(ContextCompat.getColor(context, R.color.cs_text_primary))
+                    setTextColor(ContextCompat.getColor(c, R.color.cs_text_primary))
                     setOnClickListener {
-                        val navHost = requireActivity().supportFragmentManager.findFragmentById(R.id.navHost) as? NavHostFragment
-                        navHost?.navController?.navigate(destId)
-                        dismiss()
+                        if (isAdded) {
+                            runCatching {
+                                val navHost = activity?.supportFragmentManager?.findFragmentById(R.id.navHost) as? NavHostFragment
+                                navHost?.navController?.navigate(destId)
+                            }
+                            dismissAllowingStateLoss()
+                        }
                     }
                 }
                 listBox.addView(row, ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
@@ -66,7 +72,7 @@ class QuickJumpDialogFragment : DialogFragment() {
         root.addView(search)
         root.addView(listBox)
         render("")
-        return MaterialAlertDialogBuilder(requireContext())
+        return MaterialAlertDialogBuilder(ctx)
             .setTitle("Quick Jump")
             .setView(root)
             .setNegativeButton("Close", null)

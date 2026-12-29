@@ -65,40 +65,47 @@ class ScriptToVideoFragment : Fragment() {
         )
 
         binding.btnPlanScenes.setOnClickListener {
-            val script = binding.etScript.text?.toString()?.trim().orEmpty()
+            val b = _binding ?: return@setOnClickListener
+            val script = b.etScript.text?.toString()?.trim().orEmpty()
             if (script.isEmpty()) {
-                Toast.makeText(requireContext(), "Enter a script or topic first.", Toast.LENGTH_SHORT).show()
+                context?.let { Toast.makeText(it, "Enter a script or topic first.", Toast.LENGTH_SHORT).show() }
                 return@setOnClickListener
             }
-            val title = binding.etTitle.text?.toString()?.trim().orEmpty().ifBlank { "Untitled Story" }
-            val tpl = StudioCatalog.MOTION_TEMPLATES[binding.spTemplate.selectedItemPosition]
-            binding.btnPlanScenes.isEnabled = false
+            val title = b.etTitle.text?.toString()?.trim().orEmpty().ifBlank { "Untitled Story" }
+            val tplIdx = b.spTemplate.selectedItemPosition.coerceIn(0, StudioCatalog.MOTION_TEMPLATES.lastIndex)
+            val tpl = StudioCatalog.MOTION_TEMPLATES[tplIdx]
+            b.btnPlanScenes.isEnabled = false
+            b.tvProviderStatus.text = "Planning scenes…"
             viewLifecycleOwner.lifecycleScope.launch {
-                val model = userPreferences.preferences.first().geminiModel
-                val res = geminiClient.planStoryboard(script, title, tpl.id, "Clean cinematic editorial", model)
-                currentScenes = res.scenes
-                binding.tvProviderStatus.text = "Planned ${res.scenes.size} scenes via ${res.provider}"
-                binding.btnAssembleVideo.visibility = if (res.scenes.isNotEmpty()) View.VISIBLE else View.GONE
-                renderScenes(res.scenes)
+                runCatching {
+                    val model = runCatching { userPreferences.preferences.first().geminiModel }.getOrDefault("gemini-2.5-flash")
+                    val res = geminiClient.planStoryboard(script, title, tpl.id, "Clean cinematic editorial", model)
+                    currentScenes = res.scenes
+                    _binding?.tvProviderStatus?.text = "Planned ${res.scenes.size} scenes via ${res.provider}"
+                    _binding?.btnAssembleVideo?.visibility = if (res.scenes.isNotEmpty()) View.VISIBLE else View.GONE
+                    renderScenes(res.scenes)
 
-                val arr = JSONArray().apply {
-                    res.scenes.forEach { s ->
-                        put(JSONObject().put("id", s.id).put("order", s.order).put("title", s.title).put("narration", s.narration).put("visualPrompt", s.visualPrompt).put("durationSec", s.durationSec).put("cameraMotion", s.cameraMotion))
+                    val arr = JSONArray().apply {
+                        res.scenes.forEach { s ->
+                            put(JSONObject().put("id", s.id).put("order", s.order).put("title", s.title).put("narration", s.narration).put("visualPrompt", s.visualPrompt).put("durationSec", s.durationSec).put("cameraMotion", s.cameraMotion))
+                        }
                     }
+                    val entity = ScriptProjectEntity(
+                        id = UUID.randomUUID().toString(),
+                        title = title,
+                        scriptText = script,
+                        templateId = tpl.id,
+                        provider = res.provider,
+                        scenesJson = arr.toString(),
+                        status = "planned",
+                    )
+                    currentProject = entity
+                    scriptProjectDao.upsert(entity)
+                    runCatching { auditLogger.log("script_to_video", "plan_scenes", "completed", "provider=${res.provider} count=${res.scenes.size}") }
+                }.onFailure {
+                    _binding?.tvProviderStatus?.text = it.message ?: "Scene planning failed."
                 }
-                val entity = ScriptProjectEntity(
-                    id = UUID.randomUUID().toString(),
-                    title = title,
-                    scriptText = script,
-                    templateId = tpl.id,
-                    provider = res.provider,
-                    scenesJson = arr.toString(),
-                    status = "planned",
-                )
-                currentProject = entity
-                scriptProjectDao.upsert(entity)
-                auditLogger.log("script_to_video", "plan_scenes", "completed", "provider=${res.provider} count=${res.scenes.size}")
-                binding.btnPlanScenes.isEnabled = true
+                _binding?.btnPlanScenes?.isEnabled = true
             }
         }
 
@@ -106,7 +113,9 @@ class ScriptToVideoFragment : Fragment() {
             val scenes = currentScenes
             val proj = currentProject ?: return@setOnClickListener
             if (scenes.isEmpty()) return@setOnClickListener
+            val appCtx = requireContext().applicationContext
             binding.btnAssembleVideo.isEnabled = false
+            binding.btnPlanScenes.isEnabled = false
             binding.tvProviderStatus.text = "Assembling ${scenes.size} scenes into MP4 + SRT…"
             viewLifecycleOwner.lifecycleScope.launch {
                 runCatching {
@@ -122,44 +131,53 @@ class ScriptToVideoFragment : Fragment() {
                     val srtFile = File(outDir, "Final.srt").apply { writeText(srtBuilder.toString()) }
                     val meta = mediaProbe.probe(Uri.fromFile(mp4), mp4.length())
                     val qa = QaGatekeeper.evaluate(meta, expectedDurationSec = offset, srt = srtFile.readText(), aboveFrame = true)
-                    MediaStoreExporter.saveVideoToGallery(requireContext(), mp4, "${proj.title.replace(Regex("[^a-zA-Z0-9._-]+"), "_")}.mp4")
+                    MediaStoreExporter.saveVideoToGallery(appCtx, mp4, "${proj.title.replace(Regex("[^a-zA-Z0-9._-]+"), "_")}.mp4")
                     scriptProjectDao.upsert(proj.copy(finalVideoPath = mp4.absolutePath, finalSrtPath = srtFile.absolutePath, qaScore = qa.score, status = "completed", updatedAt = System.currentTimeMillis()))
-                    binding.tvProviderStatus.text = "Saved Final.mp4 + Final.srt · QA ${qa.score}"
-                    auditLogger.log("script_to_video", "assemble", "completed", "qa=${qa.score}")
+                    _binding?.tvProviderStatus?.text = "Saved Final.mp4 + Final.srt · QA ${qa.score}"
+                    runCatching { auditLogger.log("script_to_video", "assemble", "completed", "qa=${qa.score}") }
                 }.onFailure {
-                    binding.tvProviderStatus.text = it.message ?: "Assembly failed."
+                    _binding?.tvProviderStatus?.text = it.message ?: "Assembly failed."
                 }
-                binding.btnAssembleVideo.isEnabled = true
+                _binding?.btnAssembleVideo?.isEnabled = true
+                _binding?.btnPlanScenes?.isEnabled = true
             }
         }
     }
 
     private fun renderScenes(scenes: List<StoryScene>) {
-        binding.llScenes.removeAllViews()
+        val b = _binding ?: return
+        val ctx = context ?: return
+        b.llScenes.removeAllViews()
         scenes.forEach { s ->
-            val card = LinearLayout(requireContext()).apply {
+            val card = LinearLayout(ctx).apply {
                 orientation = LinearLayout.VERTICAL
                 setPadding(24, 20, 24, 20)
                 setBackgroundResource(R.drawable.bg_card)
-                addView(TextView(context).apply {
-                    text = "Scene ${s.order} · ${s.title} (${s.durationSec}s · ${s.cameraMotion})"
-                    setTextColor(ContextCompat.getColor(context, R.color.cs_accent))
-                    textSize = 13f
-                    setTypeface(typeface, android.graphics.Typeface.BOLD)
-                })
-                addView(TextView(context).apply {
-                    text = s.narration
-                    setTextColor(ContextCompat.getColor(context, R.color.cs_text_primary))
-                    textSize = 13f
-                    setPadding(0, 6, 0, 4)
-                })
-                addView(TextView(context).apply {
-                    text = "Visual: ${s.visualPrompt}"
-                    setTextColor(ContextCompat.getColor(context, R.color.cs_text_secondary))
-                    textSize = 11f
-                })
+                addView(
+                    TextView(ctx).apply {
+                        text = "Scene ${s.order} · ${s.title} (${s.durationSec}s · ${s.cameraMotion})"
+                        setTextColor(ContextCompat.getColor(ctx, R.color.cs_accent))
+                        textSize = 13f
+                        setTypeface(typeface, android.graphics.Typeface.BOLD)
+                    },
+                )
+                addView(
+                    TextView(ctx).apply {
+                        text = s.narration
+                        setTextColor(ContextCompat.getColor(ctx, R.color.cs_text_primary))
+                        textSize = 13f
+                        setPadding(0, 6, 0, 4)
+                    },
+                )
+                addView(
+                    TextView(ctx).apply {
+                        text = "Visual: ${s.visualPrompt}"
+                        setTextColor(ContextCompat.getColor(ctx, R.color.cs_text_secondary))
+                        textSize = 11f
+                    },
+                )
             }
-            binding.llScenes.addView(card, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { bottomMargin = 10 })
+            b.llScenes.addView(card, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { bottomMargin = 10 })
         }
     }
 

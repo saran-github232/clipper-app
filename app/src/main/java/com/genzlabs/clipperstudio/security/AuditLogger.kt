@@ -4,6 +4,8 @@ import android.content.Context
 import com.genzlabs.clipperstudio.data.db.dao.AuditDao
 import com.genzlabs.clipperstudio.data.db.entity.AuditEventEntity
 import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -17,7 +19,7 @@ class AuditLogger @Inject constructor(
     private val keyVault: KeyVault,
     @ApplicationContext private val context: Context,
 ) {
-    suspend fun log(category: String, action: String, status: String, detail: String = "") {
+    suspend fun log(category: String, action: String, status: String, detail: String = "") = withContext(Dispatchers.IO) {
         val secrets = listOfNotNull(
             keyVault.getSecret(KeyVault.KEY_GEMINI_API),
             keyVault.getSecret(KeyVault.KEY_NVIDIA_API),
@@ -34,7 +36,7 @@ class AuditLogger @Inject constructor(
         )
     }
 
-    suspend fun exportCsv(): File {
+    suspend fun exportCsv(): File = withContext(Dispatchers.IO) {
         val events = auditDao.listAll()
         val dir = File(context.cacheDir, "exports").apply { mkdirs() }
         val file = File(dir, "clipper-audit-log.csv")
@@ -45,6 +47,6 @@ class AuditLogger @Inject constructor(
             sb.append("${e.id},${fmt.format(Date(e.timestamp))},${e.category},${e.action},${e.status},\"$escaped\"\n")
         }
         file.writeText(sb.toString(), Charsets.UTF_8)
-        return file
+        file
     }
 }

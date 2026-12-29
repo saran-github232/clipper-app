@@ -48,12 +48,16 @@ jobs:
         if: github.ref == 'refs/heads/main'
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v2.0.1-debug
-          name: Clipper Studio v2.0.1 Debug APK (Bottom Nav Fix)
+          tag_name: v2.1.0-debug
+          name: Clipper Studio v2.1.0 Debug APK (Stability, Import & Lag Fix)
           prerelease: true
           make_latest: true
           body: |
-            Fixed BottomNavigationView & TopBar edge-to-edge inset clipping on 3-button and gesture navigation devices (tested target: **Vivo T3x 5G**, Android 14/15).
-            - **Package:** `com.genzlabs.clipperstudio` · **v2.0.1** (`versionCode 2`)
-            - **Note:** Uninstall previous `v2.0.0` before installing (CI debug builds use a fresh debug keystore per run).
+            Major stability, video import, and performance update for **Vivo T3x 5G** (Android 14/15):
+            - **Reliable video import (`BatchFragment`, `MediaProbe`):** Switched to SAF `OpenDocument` (`video/*`) with real persistable read permissions, `PickVisualMedia` fallback, `OpenableColumns` real filenames, FD-first probing, float/int FPS fix, automatic cancelable local cache fallback (up to 750 MB), and visible inline error banner.
+            - **Fixed crashes & ANRs:** Moved Media3 overlay bitmap rendering off the Main thread (capped to 1440px), moved ZIP bundling, Keystore reads, cache sizing, SRT reads, and Photo Studio SeekBar rendering off the Main thread, guarded Android 14/15 `setForeground`, guarded all `Spinner.selectedItemPosition` indices, and added `isAdded`/`isStateSaved`/`isFinishing` guards across all screens.
+            - **Eliminated lag & glitches:** Switched all 4 `PlayerView` instances to `texture_view`, paused `ExoPlayer`/tickers/AdMob `AdView` on lifecycle pause, diffed Room job/batch rendering, and cached/debounced the 3,781-entry offline emoji catalog.
+            - **Crash diagnostics:** Added local `last_crash.txt` recorder + **Settings → Diagnostics: View Last Crash Log** (copy/clear).
+            - **Package:** `com.genzlabs.clipperstudio` · **v2.1.0** (`versionCode 3`)
+            - **Note:** Uninstall previous `v2.0.0`/`v2.0.1` before installing (CI debug builds use a fresh debug keystore per run).
           files: app/build/outputs/apk/debug/clipper-studio-debug.apk

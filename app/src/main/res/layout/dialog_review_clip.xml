@@ -44,6 +44,7 @@
         android:layout_height="220dp"
         android:layout_marginTop="8dp"
         android:background="@drawable/bg_player_frame"
+        app:surface_type="texture_view"
         app:use_controller="false" />
 
     <com.genzlabs.clipperstudio.ui.common.PrecisionScrubberView

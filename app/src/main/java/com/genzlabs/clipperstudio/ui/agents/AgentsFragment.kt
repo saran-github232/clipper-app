@@ -32,6 +32,7 @@ import com.genzlabs.clipperstudio.security.AuditLogger
 import com.genzlabs.clipperstudio.ui.common.TimecodeFormatter
 import com.genzlabs.clipperstudio.ui.review.ReviewClipDialogFragment
 import dagger.hilt.android.AndroidEntryPoint
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
 import org.json.JSONArray
 import org.json.JSONObject
@@ -51,15 +52,16 @@ class AgentsFragment : Fragment() {
     @Inject lateinit var auditLogger: AuditLogger
 
     private var pickedUri: Uri? = null
+    private var pickedName: String = "video.mp4"
     private val clipLengths = listOf(60, 90, 120, 150, 180)
     private val remainderModes = listOf("keep", "merge_prev", "drop")
 
-    private val picker = registerForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
-        if (uri != null) {
-            runCatching { requireContext().contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION) }
-            pickedUri = uri
-            binding.btnPickPipelineVideo.text = "Selected: ${uri.lastPathSegment?.substringAfterLast('/') ?: "video.mp4"}"
-        }
+    private val documentPicker = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) onVideoPicked(uri)
+    }
+
+    private val fallbackPicker = registerForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
+        if (uri != null) onVideoPicked(uri)
     }
 
     override fun onCreateView(inflater: LayoutInflater, container: ViewGroup?, savedInstanceState: Bundle?): View {
@@ -74,53 +76,91 @@ class AgentsFragment : Fragment() {
         binding.spRemainderMode.adapter = ArrayAdapter(requireContext(), android.R.layout.simple_spinner_dropdown_item, listOf("Remainder: Keep short final part", "Remainder: Merge into previous", "Remainder: Drop (< 15s)"))
 
         binding.btnPickPipelineVideo.setOnClickListener {
-            picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.VideoOnly))
+            val ok = runCatching { documentPicker.launch(arrayOf("video/*")) }.isSuccess
+            if (!ok) {
+                runCatching { fallbackPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.VideoOnly)) }
+                    .onFailure { toast("No video picker found.") }
+            }
         }
 
         binding.btnRunQaPipeline.setOnClickListener { runQaAnalysis() }
         binding.btnRenderPart1.setOnClickListener { renderPart1Preview() }
 
         binding.btnExportAuditCsv.setOnClickListener {
+            binding.btnExportAuditCsv.isEnabled = false
             viewLifecycleOwner.lifecycleScope.launch {
-                val csv = auditLogger.exportCsv()
-                val shareUri = FileProvider.getUriForFile(requireContext(), "${requireContext().packageName}.fileprovider", csv)
-                startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).apply {
-                    type = "text/csv"
-                    putExtra(Intent.EXTRA_STREAM, shareUri)
-                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                }, "Export Audit Log CSV"))
+                runCatching {
+                    val csv = auditLogger.exportCsv()
+                    val ctx = requireContext()
+                    val shareUri = FileProvider.getUriForFile(ctx, "${ctx.packageName}.fileprovider", csv)
+                    startActivity(
+                        Intent.createChooser(
+                            Intent(Intent.ACTION_SEND).apply {
+                                type = "text/csv"
+                                putExtra(Intent.EXTRA_STREAM, shareUri)
+                                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                            },
+                            "Export Audit Log CSV",
+                        ),
+                    )
+                }.onFailure {
+                    if (isAdded) toast("CSV export failed: ${it.message ?: "unknown error"}")
+                }
+                _binding?.btnExportAuditCsv?.isEnabled = true
             }
         }
 
         viewLifecycleOwner.lifecycleScope.launch {
             viewLifecycleOwner.repeatOnLifecycle(Lifecycle.State.STARTED) {
-                pipelineDao.observeAll().collect { list ->
-                    binding.llPipelinesHistory.removeAllViews()
+                pipelineDao.observeAll().distinctUntilChanged().collect { list ->
+                    val b = _binding ?: return@collect
+                    val ctx = context ?: return@collect
+                    b.llPipelinesHistory.removeAllViews()
                     list.take(8).forEach { p ->
-                        binding.llPipelinesHistory.addView(TextView(requireContext()).apply {
-                            text = "${p.name} (${p.videoType})\n${p.status.uppercase()} · ${p.analysisSummary} · DryRun=${p.dryRun}"
-                            setPadding(24, 20, 24, 20)
-                            setTextColor(ContextCompat.getColor(context, R.color.cs_text_primary))
-                            setBackgroundResource(R.drawable.bg_card)
-                        }.apply {
-                            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { bottomMargin = 8 }
-                        })
+                        b.llPipelinesHistory.addView(
+                            TextView(ctx).apply {
+                                text = "${p.name} (${p.videoType})\n${p.status.uppercase()} · ${p.analysisSummary} · DryRun=${p.dryRun}"
+                                setPadding(24, 20, 24, 20)
+                                setTextColor(ContextCompat.getColor(ctx, R.color.cs_text_primary))
+                                setBackgroundResource(R.drawable.bg_card)
+                            }.apply {
+                                layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { bottomMargin = 8 }
+                            },
+                        )
                     }
                 }
             }
         }
     }
 
+    private fun onVideoPicked(uri: Uri) {
+        val appCtx = requireContext().applicationContext
+        runCatching { appCtx.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION) }
+        pickedUri = uri
+        viewLifecycleOwner.lifecycleScope.launch {
+            val info = mediaProbe.resolveDisplayInfo(uri)
+            pickedName = info.displayName
+            _binding?.btnPickPipelineVideo?.text = "Selected: ${info.displayName}"
+        }
+    }
+
     private fun runQaAnalysis() {
         val uri = pickedUri ?: run { toast("Pick a video first."); return }
+        val b = _binding ?: return
+        val lenSec = clipLengths[b.spAgentClipLength.selectedItemPosition.coerceIn(0, clipLengths.lastIndex)]
+        val remMode = remainderModes[b.spRemainderMode.selectedItemPosition.coerceIn(0, remainderModes.lastIndex)]
+        val vType = StudioCatalog.VIDEO_TYPES[b.spVideoType.selectedItemPosition.coerceIn(0, StudioCatalog.VIDEO_TYPES.lastIndex)]
+        val fromRaw = b.etAgentFrom.text.toString()
+        val toRaw = b.etAgentTo.text?.toString()?.trim().orEmpty()
+        val seriesTitle = b.etSeriesTitle.text?.toString().orEmpty()
+        val dryRun = b.cbDryRun.isChecked
+
+        b.btnRunQaPipeline.isEnabled = false
         viewLifecycleOwner.lifecycleScope.launch {
             runCatching {
                 val meta = mediaProbe.probe(uri)
-                val fromSec = runCatching { TimecodeFormatter.parseToSeconds(binding.etAgentFrom.text.toString()) }.getOrDefault(0.0)
-                val toRaw = binding.etAgentTo.text?.toString()?.trim().orEmpty()
+                val fromSec = runCatching { TimecodeFormatter.parseToSeconds(fromRaw) }.getOrDefault(0.0)
                 val toSec = if (toRaw.isEmpty()) meta.durationSec else TimecodeFormatter.parseToSeconds(toRaw)
-                val lenSec = clipLengths[binding.spAgentClipLength.selectedItemPosition]
-                val remMode = remainderModes[binding.spRemainderMode.selectedItemPosition]
                 val parts = ClipPlanner.planWindowedClips(meta.durationSec.coerceAtLeast(15.0), fromSec, toSec.coerceAtLeast(fromSec + 1.0), lenSec.toDouble(), remainderMode = remMode)
                 val qa = QaGatekeeper.evaluate(meta, aboveFrame = true, target = "reels")
                 val lines = buildString {
@@ -131,39 +171,44 @@ class AgentsFragment : Fragment() {
                         appendLine("${if (g.pass) "✓" else "✗"} $id ${g.name}: ${g.detail}")
                     }
                 }
-                binding.tvQaSummary.text = lines.trim()
+                _binding?.tvQaSummary?.text = lines.trim()
 
                 pipelineDao.upsert(
                     AgentPipelineEntity(
                         id = UUID.randomUUID().toString(),
                         mediaId = uri.toString(),
-                        name = uri.lastPathSegment?.substringAfterLast('/') ?: "video.mp4",
+                        name = pickedName,
                         fromMs = (fromSec * 1000).toLong(),
                         toMs = (toSec * 1000).toLong(),
                         clipLengthSec = lenSec,
                         remainderMode = remMode,
-                        seriesTitle = binding.etSeriesTitle.text?.toString().orEmpty(),
-                        dryRun = binding.cbDryRun.isChecked,
-                        videoType = StudioCatalog.VIDEO_TYPES[binding.spVideoType.selectedItemPosition],
+                        seriesTitle = seriesTitle,
+                        dryRun = dryRun,
+                        videoType = vType,
                         analysisSummary = "QA ${qa.score} · ${parts.size} parts",
                         status = if (qa.ok) "qa_passed" else "needs_review",
                     ),
                 )
-                auditLogger.log("agents", "run_qa_pipeline", if (qa.ok) "pass" else "warn", "score=${qa.score} dryRun=${binding.cbDryRun.isChecked}")
-            }.onFailure { toast(it.message ?: "Analysis failed.") }
+                runCatching { auditLogger.log("agents", "run_qa_pipeline", if (qa.ok) "pass" else "warn", "score=${qa.score} dryRun=$dryRun") }
+            }.onFailure {
+                if (isAdded) toast(it.message ?: "Analysis failed.")
+            }
+            _binding?.btnRunQaPipeline?.isEnabled = true
         }
     }
 
     private fun renderPart1Preview() {
         val uri = pickedUri ?: run { toast("Pick a video first."); return }
-        binding.btnRenderPart1.isEnabled = false
+        val b = _binding ?: return
+        val fromRaw = b.etAgentFrom.text.toString()
+        val lenSec = clipLengths[b.spAgentClipLength.selectedItemPosition.coerceIn(0, clipLengths.lastIndex)].toDouble()
+        val title = b.etSeriesTitle.text?.toString()?.trim().orEmpty()
+        b.btnRenderPart1.isEnabled = false
         viewLifecycleOwner.lifecycleScope.launch {
             runCatching {
                 val meta = mediaProbe.probe(uri)
-                val fromSec = runCatching { TimecodeFormatter.parseToSeconds(binding.etAgentFrom.text.toString()) }.getOrDefault(0.0)
-                val lenSec = clipLengths[binding.spAgentClipLength.selectedItemPosition].toDouble()
+                val fromSec = runCatching { TimecodeFormatter.parseToSeconds(fromRaw) }.getOrDefault(0.0)
                 val endSec = minOf(meta.durationSec, fromSec + lenSec)
-                val title = binding.etSeriesTitle.text?.toString()?.trim().orEmpty()
                 val badge = if (title.isNotBlank()) "PART 1 · $title" else "PART 1"
                 val outFile = File(overlayRenderer.getPreviewDir("agents"), "PART-0001-${System.currentTimeMillis()}.mp4")
                 media3Engine.exportClip(
@@ -181,14 +226,20 @@ class AgentsFragment : Fragment() {
                 val arr = JSONArray().put(
                     JSONObject().put("name", outFile.name).put("path", outFile.absolutePath).put("label", badge).put("durationSec", endSec - fromSec),
                 )
-                ReviewClipDialogFragment.newInstance(arr.toString()).show(parentFragmentManager, "review_part1")
-                auditLogger.log("agents", "render_part1", "completed", badge)
-            }.onFailure { toast(it.message ?: "PART 1 render failed.") }
-            binding.btnRenderPart1.isEnabled = true
+                if (isAdded && !parentFragmentManager.isStateSaved) {
+                    ReviewClipDialogFragment.newInstance(arr.toString()).show(parentFragmentManager, "review_part1")
+                }
+                runCatching { auditLogger.log("agents", "render_part1", "completed", badge) }
+            }.onFailure {
+                if (isAdded) toast(it.message ?: "PART 1 render failed.")
+            }
+            _binding?.btnRenderPart1?.isEnabled = true
         }
     }
 
-    private fun toast(msg: String) = Toast.makeText(requireContext(), msg, Toast.LENGTH_SHORT).show()
+    private fun toast(msg: String) {
+        context?.let { Toast.makeText(it, msg, Toast.LENGTH_SHORT).show() }
+    }
 
     override fun onDestroyView() {
         super.onDestroyView()

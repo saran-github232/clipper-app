@@ -13,7 +13,7 @@ import javax.inject.Singleton
 
 /**
  * Manages Google User Messaging Platform (UMP) consent for EEA/UK/CH/US states.
- * Always runs before MobileAds.initialize().
+ * Always runs before MobileAds.initialize() and guards against destroyed/finishing Activities.
  */
 @Singleton
 class AdConsentManager @Inject constructor(
@@ -32,33 +32,57 @@ class AdConsentManager @Inject constructor(
         }.getOrDefault(false)
 
     fun gatherConsent(activity: Activity, onComplete: (canRequestAds: Boolean) -> Unit) {
-        val params = ConsentRequestParameters.Builder().setTagForUnderAgeOfConsent(false).build()
-        consentInfo.requestConsentInfoUpdate(
-            activity,
-            params,
-            {
-                UserMessagingPlatform.loadAndShowConsentFormIfRequired(activity) {
-                    val allowed = consentInfo.canRequestAds()
+        if (activity.isFinishing || activity.isDestroyed) {
+            onComplete(false)
+            return
+        }
+        runCatching {
+            val params = ConsentRequestParameters.Builder().setTagForUnderAgeOfConsent(false).build()
+            consentInfo.requestConsentInfoUpdate(
+                activity,
+                params,
+                {
+                    if (activity.isFinishing || activity.isDestroyed) {
+                        onComplete(false)
+                        return@requestConsentInfoUpdate
+                    }
+                    runCatching {
+                        UserMessagingPlatform.loadAndShowConsentFormIfRequired(activity) {
+                            val allowed = runCatching { consentInfo.canRequestAds() }.getOrDefault(false)
+                            _canRequestAds.value = allowed
+                            onComplete(allowed)
+                        }
+                    }.onFailure {
+                        val allowed = runCatching { consentInfo.canRequestAds() }.getOrDefault(false)
+                        _canRequestAds.value = allowed
+                        onComplete(allowed)
+                    }
+                },
+                {
+                    val allowed = runCatching { consentInfo.canRequestAds() }.getOrDefault(false)
                     _canRequestAds.value = allowed
                     onComplete(allowed)
-                }
-            },
-            {
-                val allowed = runCatching { consentInfo.canRequestAds() }.getOrDefault(false)
-                _canRequestAds.value = allowed
-                onComplete(allowed)
-            },
-        )
+                },
+            )
+        }.onFailure {
+            _canRequestAds.value = false
+            onComplete(false)
+        }
     }
 
     fun showPrivacyOptionsForm(activity: Activity, onDismissed: (message: String) -> Unit = {}) {
+        if (activity.isFinishing || activity.isDestroyed) return
         if (!isPrivacyOptionsRequired) {
             onDismissed("Ad privacy options are not required in your region.")
             return
         }
-        UserMessagingPlatform.showPrivacyOptionsForm(activity) { error ->
-            _canRequestAds.value = runCatching { consentInfo.canRequestAds() }.getOrDefault(false)
-            onDismissed(error?.message ?: "Ad privacy preferences updated.")
+        runCatching {
+            UserMessagingPlatform.showPrivacyOptionsForm(activity) { error ->
+                _canRequestAds.value = runCatching { consentInfo.canRequestAds() }.getOrDefault(false)
+                onDismissed(error?.message ?: "Ad privacy preferences updated.")
+            }
+        }.onFailure {
+            onDismissed("Unable to open ad privacy options right now.")
         }
     }
 }
