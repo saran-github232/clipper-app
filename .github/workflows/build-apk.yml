@@ -48,13 +48,12 @@ jobs:
         if: github.ref == 'refs/heads/main'
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v2.0.0-debug
-          name: Clipper Studio v2.0.0 Debug APK
+          tag_name: v2.0.1-debug
+          name: Clipper Studio v2.0.1 Debug APK (Bottom Nav Fix)
           prerelease: true
           make_latest: true
           body: |
-            Verified debug APK built with Gradle 8.8 (`testDebugUnitTest` + `assembleDebug`).
-            - **Package:** `com.genzlabs.clipperstudio`
-            - **Min SDK:** Android 8.0 (API 26)
-            - **Target SDK:** Android 15 (API 35) — ready for **Vivo T3x 5G** (Android 14/15 Funtouch OS)
+            Fixed BottomNavigationView & TopBar edge-to-edge inset clipping on 3-button and gesture navigation devices (tested target: **Vivo T3x 5G**, Android 14/15).
+            - **Package:** `com.genzlabs.clipperstudio` · **v2.0.1** (`versionCode 2`)
+            - **Note:** Uninstall previous `v2.0.0` before installing (CI debug builds use a fresh debug keystore per run).
           files: app/build/outputs/apk/debug/clipper-studio-debug.apk

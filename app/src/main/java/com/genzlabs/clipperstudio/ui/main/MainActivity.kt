@@ -5,6 +5,8 @@ import android.os.Bundle
 import android.view.View
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
 import androidx.lifecycle.lifecycleScope
 import androidx.navigation.fragment.NavHostFragment
 import androidx.navigation.ui.setupWithNavController
@@ -47,8 +49,10 @@ class MainActivity : AppCompatActivity() {
         super.onCreate(savedInstanceState)
         binding = ActivityMainBinding.inflate(layoutInflater)
         setContentView(binding.root)
-        EdgeToEdgeHelper.applySystemBarInsets(binding.topBar, applyTop = true, applyBottom = false, applySides = true)
-        EdgeToEdgeHelper.applySystemBarInsets(binding.bottomNav, applyTop = false, applyBottom = true, applySides = true)
+        EdgeToEdgeHelper.applySystemBarInsets(binding.topBarContainer, applyTop = true, applyBottom = false, applySides = true)
+        EdgeToEdgeHelper.applySystemBarInsets(binding.bottomBarContainer, applyTop = false, applyBottom = true, applySides = true)
+        // Prevent Material BottomNavigationView from double-applying bottom navigation bar insets.
+        ViewCompat.setOnApplyWindowInsetsListener(binding.bottomNav) { _, _ -> WindowInsetsCompat.CONSUMED }
 
         val navHost = supportFragmentManager.findFragmentById(R.id.navHost) as NavHostFragment
         val navController = navHost.navController

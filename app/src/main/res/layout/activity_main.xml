@@ -6,69 +6,76 @@
     android:background="@color/cs_bg_canvas"
     android:orientation="vertical">
 
-    <!-- Dark Editorial Top Bar -->
+    <!-- Top Bar Container (owns status bar / cutout top inset so inner bar keeps full 56dp) -->
     <LinearLayout
-        android:id="@+id/topBar"
+        android:id="@+id/topBarContainer"
         android:layout_width="match_parent"
-        android:layout_height="@dimen/cs_topbar_height"
+        android:layout_height="wrap_content"
         android:background="@color/cs_bg_sidebar"
-        android:gravity="center_vertical"
-        android:orientation="horizontal"
-        android:paddingHorizontal="14dp">
-
-        <ImageView
-            android:layout_width="32dp"
-            android:layout_height="32dp"
-            android:background="@drawable/bg_brand_mark"
-            android:contentDescription="@string/app_name"
-            android:padding="5dp"
-            android:src="@drawable/ic_clipper_logo" />
+        android:orientation="vertical">
 
         <LinearLayout
-            android:layout_width="0dp"
-            android:layout_height="wrap_content"
-            android:layout_marginStart="10dp"
-            android:layout_weight="1"
-            android:orientation="vertical">
+            android:id="@+id/topBar"
+            android:layout_width="match_parent"
+            android:layout_height="@dimen/cs_topbar_height"
+            android:gravity="center_vertical"
+            android:orientation="horizontal"
+            android:paddingHorizontal="14dp">
 
-            <TextView
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:text="@string/brand_name"
-                android:textColor="@color/cs_text_primary"
-                android:textSize="15sp"
-                android:textStyle="bold" />
+            <ImageView
+                android:layout_width="32dp"
+                android:layout_height="32dp"
+                android:background="@drawable/bg_brand_mark"
+                android:contentDescription="@string/app_name"
+                android:padding="5dp"
+                android:src="@drawable/ic_clipper_logo" />
 
-            <TextView
-                android:layout_width="wrap_content"
+            <LinearLayout
+                android:layout_width="0dp"
                 android:layout_height="wrap_content"
-                android:letterSpacing="0.12"
-                android:text="@string/brand_tagline"
-                android:textColor="@color/cs_text_muted"
-                android:textSize="8sp" />
+                android:layout_marginStart="10dp"
+                android:layout_weight="1"
+                android:orientation="vertical">
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="@string/brand_name"
+                    android:textColor="@color/cs_text_primary"
+                    android:textSize="15sp"
+                    android:textStyle="bold" />
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:letterSpacing="0.12"
+                    android:text="@string/brand_tagline"
+                    android:textColor="@color/cs_text_muted"
+                    android:textSize="8sp" />
+            </LinearLayout>
+
+            <ImageButton
+                android:id="@+id/btnQuickJump"
+                android:layout_width="42dp"
+                android:layout_height="42dp"
+                android:background="?attr/selectableItemBackgroundBorderless"
+                android:contentDescription="Quick jump search"
+                android:src="@drawable/ic_search" />
+
+            <ImageButton
+                android:id="@+id/btnJobQueue"
+                android:layout_width="42dp"
+                android:layout_height="42dp"
+                android:background="?attr/selectableItemBackgroundBorderless"
+                android:contentDescription="Open job queue"
+                android:src="@drawable/ic_activity" />
         </LinearLayout>
 
-        <ImageButton
-            android:id="@+id/btnQuickJump"
-            android:layout_width="42dp"
-            android:layout_height="42dp"
-            android:background="?attr/selectableItemBackgroundBorderless"
-            android:contentDescription="Quick jump search"
-            android:src="@drawable/ic_search" />
-
-        <ImageButton
-            android:id="@+id/btnJobQueue"
-            android:layout_width="42dp"
-            android:layout_height="42dp"
-            android:background="?attr/selectableItemBackgroundBorderless"
-            android:contentDescription="Open job queue"
-            android:src="@drawable/ic_activity" />
+        <View
+            android:layout_width="match_parent"
+            android:layout_height="1dp"
+            android:background="@color/cs_border_subtle" />
     </LinearLayout>
-
-    <View
-        android:layout_width="match_parent"
-        android:layout_height="1dp"
-        android:background="@color/cs_border_subtle" />
 
     <!-- Fragment Host -->
     <androidx.fragment.app.FragmentContainerView
@@ -88,20 +95,33 @@
         android:background="@color/cs_bg_canvas"
         android:visibility="gone" />
 
-    <View
+    <!-- Bottom Bar Container (owns 3-button/gesture nav inset so BottomNavigationView keeps full height!) -->
+    <LinearLayout
+        android:id="@+id/bottomBarContainer"
         android:layout_width="match_parent"
-        android:layout_height="1dp"
-        android:background="@color/cs_border_subtle" />
-
-    <com.google.android.material.bottomnavigation.BottomNavigationView
-        android:id="@+id/bottomNav"
-        android:layout_width="match_parent"
-        android:layout_height="@dimen/cs_bottom_nav_height"
+        android:layout_height="wrap_content"
         android:background="@color/cs_bg_sidebar"
-        app:itemActiveIndicatorStyle="@null"
-        app:itemIconTint="@color/bottom_nav_tint"
-        app:itemTextColor="@color/bottom_nav_tint"
-        app:labelVisibilityMode="labeled"
-        app:menu="@menu/bottom_nav_menu" />
+        android:orientation="vertical">
+
+        <View
+            android:layout_width="match_parent"
+            android:layout_height="1dp"
+            android:background="@color/cs_border_subtle" />
+
+        <com.google.android.material.bottomnavigation.BottomNavigationView
+            android:id="@+id/bottomNav"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:background="@color/cs_bg_sidebar"
+            android:minHeight="@dimen/cs_bottom_nav_height"
+            app:itemActiveIndicatorStyle="@null"
+            app:itemIconSize="22dp"
+            app:itemIconTint="@color/bottom_nav_tint"
+            app:itemPaddingBottom="10dp"
+            app:itemPaddingTop="10dp"
+            app:itemTextColor="@color/bottom_nav_tint"
+            app:labelVisibilityMode="labeled"
+            app:menu="@menu/bottom_nav_menu" />
+    </LinearLayout>
 
 </LinearLayout>
