@@ -1,0 +1,74 @@
+<?xml version="1.0" encoding="utf-8"?>
+<navigation xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:id="@+id/nav_graph"
+    app:startDestination="@id/homeFragment">
+
+    <fragment
+        android:id="@+id/homeFragment"
+        android:name="com.genzlabs.clipperstudio.ui.home.HomeFragment"
+        android:label="@string/nav_home" />
+
+    <fragment
+        android:id="@+id/batchFragment"
+        android:name="com.genzlabs.clipperstudio.ui.batch.BatchFragment"
+        android:label="@string/nav_batch" />
+
+    <fragment
+        android:id="@+id/scriptToVideoFragment"
+        android:name="com.genzlabs.clipperstudio.ui.scripttovideo.ScriptToVideoFragment"
+        android:label="@string/nav_create" />
+
+    <fragment
+        android:id="@+id/studiosHubFragment"
+        android:name="com.genzlabs.clipperstudio.ui.studios.StudiosHubFragment"
+        android:label="@string/nav_studios">
+        <action
+            android:id="@+id/action_studios_to_voice"
+            app:destination="@id/voiceStudioFragment" />
+        <action
+            android:id="@+id/action_studios_to_motion"
+            app:destination="@id/motionLabFragment" />
+        <action
+            android:id="@+id/action_studios_to_agents"
+            app:destination="@id/agentsFragment" />
+        <action
+            android:id="@+id/action_studios_to_photo"
+            app:destination="@id/photoStudioFragment" />
+    </fragment>
+
+    <fragment
+        android:id="@+id/voiceStudioFragment"
+        android:name="com.genzlabs.clipperstudio.ui.voicestudio.VoiceStudioFragment"
+        android:label="Voice Studio" />
+
+    <fragment
+        android:id="@+id/motionLabFragment"
+        android:name="com.genzlabs.clipperstudio.ui.motionlab.MotionLabFragment"
+        android:label="Motion &amp; Frames" />
+
+    <fragment
+        android:id="@+id/agentsFragment"
+        android:name="com.genzlabs.clipperstudio.ui.agents.AgentsFragment"
+        android:label="Agents &amp; QA" />
+
+    <fragment
+        android:id="@+id/photoStudioFragment"
+        android:name="com.genzlabs.clipperstudio.ui.photo.PhotoStudioFragment"
+        android:label="Photo Studio" />
+
+    <fragment
+        android:id="@+id/settingsFragment"
+        android:name="com.genzlabs.clipperstudio.ui.settings.SettingsFragment"
+        android:label="@string/nav_settings">
+        <action
+            android:id="@+id/action_settings_to_legal"
+            app:destination="@id/legalFragment" />
+    </fragment>
+
+    <fragment
+        android:id="@+id/legalFragment"
+        android:name="com.genzlabs.clipperstudio.ui.settings.LegalFragment"
+        android:label="Legal &amp; Privacy" />
+
+</navigation>

@@ -1,0 +1,91 @@
+<?xml version="1.0" encoding="utf-8"?>
+<androidx.core.widget.NestedScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="@color/cs_bg_canvas"
+    android:fillViewport="true">
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="vertical"
+        android:padding="16dp">
+
+        <TextView
+            style="@style/TextAppearance.Clipper.Eyebrow"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="TWO-AGENT PIPELINE · DRY-RUN DEFAULT" />
+
+        <TextView
+            style="@style/TextAppearance.Clipper.Heading"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="Agents &amp; G0–G5 QA" />
+
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/btnPickPipelineVideo"
+            style="@style/Widget.Clipper.Button.Secondary"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="12dp"
+            android:text="Pick video for Agent 1 Analysis" />
+
+        <com.google.android.material.textfield.TextInputLayout
+            style="@style/Widget.Clipper.TextInput"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="10dp"
+            android:hint="Series title (above-frame PART N header)">
+
+            <com.google.android.material.textfield.TextInputEditText
+                android:id="@+id/etSeriesTitle"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:maxLength="80"
+                android:textColor="@color/cs_text_primary" />
+        </com.google.android.material.textfield.TextInputLayout>
+
+        <Spinner
+            android:id="@+id/spVideoType"
+            android:layout_width="match_parent"
+            android:layout_height="44dp"
+            android:layout_marginTop="8dp" />
+
+        <com.google.android.material.checkbox.MaterialCheckBox
+            android:id="@+id/cbDryRun"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:checked="true"
+            android:text="Dry-Run / Review-First (recommended — never auto-posts)"
+            android:textColor="@color/cs_text_secondary" />
+
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/btnRunQaPipeline"
+            style="@style/Widget.Clipper.Button.Primary"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="10dp"
+            android:text="Analyze &amp; Run G0–G5 QA Gates" />
+
+        <TextView
+            android:id="@+id/tvQaSummary"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="12dp"
+            android:background="@drawable/bg_card"
+            android:padding="14dp"
+            android:text="Select a video and run G0–G5 checks (Integrity, Reels Spec, Audio, Safe Zone, Pacing, Captions)."
+            android:textColor="@color/cs_text_secondary"
+            android:textSize="12sp" />
+
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/btnExportAuditCsv"
+            style="@style/Widget.Clipper.Button.Secondary"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="12dp"
+            android:text="Export Secret-Redacted Audit Log (CSV)" />
+
+    </LinearLayout>
+</androidx.core.widget.NestedScrollView>

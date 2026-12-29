@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Dark Editorial Creative Studio Surfaces -->
+    <color name="cs_bg_canvas">#07080B</color>
+    <color name="cs_bg_sidebar">#0B0D12</color>
+    <color name="cs_bg_surface">#0F1218</color>
+    <color name="cs_bg_card">#131720</color>
+    <color name="cs_bg_card_hover">#181D28</color>
+
+    <!-- Borders -->
+    <color name="cs_border_subtle">#14FFFFFF</color>
+    <color name="cs_border_strong">#29FFFFFF</color>
+
+    <!-- Text Hierarchy -->
+    <color name="cs_text_primary">#F4F6FA</color>
+    <color name="cs_text_secondary">#98A2B3</color>
+    <color name="cs_text_muted">#667085</color>
+
+    <!-- Brand & Semantic Accents -->
+    <color name="cs_accent">#34D399</color>
+    <color name="cs_accent_dark">#059669</color>
+    <color name="cs_accent_hover">#6EE7B7</color>
+    <color name="cs_accent_soft">#1F34D399</color>
+    <color name="cs_accent_border">#3834D399</color>
+    <color name="cs_on_accent">#03150E</color>
+
+    <color name="cs_fine_scrub">#38BDF8</color>
+    <color name="cs_fine_scrub_soft">#2138BDF8</color>
+    <color name="cs_amber">#F59E0B</color>
+    <color name="cs_amber_soft">#21F59E0B</color>
+    <color name="cs_danger">#FB7185</color>
+    <color name="cs_danger_soft">#21FB7185</color>
+    <color name="cs_black_scrim">#9E000000</color>
+    <color name="cs_white">#FFFFFF</color>
+    <color name="cs_black">#000000</color>
+</resources>

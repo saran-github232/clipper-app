@@ -1,0 +1,125 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources xmlns:tools="http://schemas.android.com/tools">
+
+    <style name="Theme.ClipperStudio" parent="Theme.Material3.Dark.NoActionBar">
+        <item name="colorPrimary">@color/cs_accent</item>
+        <item name="colorOnPrimary">@color/cs_on_accent</item>
+        <item name="colorPrimaryContainer">@color/cs_accent_soft</item>
+        <item name="colorOnPrimaryContainer">@color/cs_accent</item>
+        <item name="colorSecondary">@color/cs_fine_scrub</item>
+        <item name="colorError">@color/cs_danger</item>
+        <item name="android:windowBackground">@color/cs_bg_canvas</item>
+        <item name="colorSurface">@color/cs_bg_surface</item>
+        <item name="colorSurfaceContainer">@color/cs_bg_card</item>
+        <item name="colorOnSurface">@color/cs_text_primary</item>
+        <item name="colorOnSurfaceVariant">@color/cs_text_secondary</item>
+        <item name="colorOutline">@color/cs_border_subtle</item>
+        <item name="android:statusBarColor">@color/cs_bg_canvas</item>
+        <item name="android:navigationBarColor">@color/cs_bg_sidebar</item>
+        <item name="android:windowLightStatusBar" tools:targetApi="m">false</item>
+        <item name="android:windowLightNavigationBar" tools:targetApi="o_mr1">false</item>
+        <item name="materialCardViewStyle">@style/Widget.Clipper.Card</item>
+        <item name="textInputStyle">@style/Widget.Clipper.TextInput</item>
+        <item name="bottomSheetDialogTheme">@style/ThemeOverlay.Clipper.BottomSheet</item>
+    </style>
+
+    <style name="Theme.ClipperStudio.Splash" parent="Theme.SplashScreen">
+        <item name="windowSplashScreenBackground">@color/cs_bg_canvas</item>
+        <item name="windowSplashScreenAnimatedIcon">@drawable/ic_clipper_logo</item>
+        <item name="postSplashScreenTheme">@style/Theme.ClipperStudio</item>
+    </style>
+
+    <style name="Widget.Clipper.Card" parent="Widget.Material3.CardView.Outlined">
+        <item name="cardBackgroundColor">@color/cs_bg_card</item>
+        <item name="strokeColor">@color/cs_border_subtle</item>
+        <item name="strokeWidth">1dp</item>
+        <item name="cardCornerRadius">@dimen/cs_radius_lg</item>
+        <item name="cardElevation">0dp</item>
+    </style>
+
+    <style name="Widget.Clipper.SurfaceCard" parent="Widget.Material3.CardView.Outlined">
+        <item name="cardBackgroundColor">@color/cs_bg_surface</item>
+        <item name="strokeColor">@color/cs_border_subtle</item>
+        <item name="strokeWidth">1dp</item>
+        <item name="cardCornerRadius">@dimen/cs_radius_md</item>
+        <item name="cardElevation">0dp</item>
+    </style>
+
+    <style name="Widget.Clipper.Button.Primary" parent="Widget.Material3.Button">
+        <item name="backgroundTint">@color/cs_accent</item>
+        <item name="android:textColor">@color/cs_on_accent</item>
+        <item name="android:minHeight">@dimen/cs_touch_min</item>
+        <item name="cornerRadius">@dimen/cs_radius_sm</item>
+        <item name="android:textAllCaps">false</item>
+        <item name="android:textStyle">bold</item>
+        <item name="iconTint">@color/cs_on_accent</item>
+    </style>
+
+    <style name="Widget.Clipper.Button.Secondary" parent="Widget.Material3.Button.OutlinedButton">
+        <item name="strokeColor">@color/cs_border_subtle</item>
+        <item name="strokeWidth">1dp</item>
+        <item name="android:textColor">@color/cs_text_primary</item>
+        <item name="android:minHeight">@dimen/cs_touch_min</item>
+        <item name="cornerRadius">@dimen/cs_radius_sm</item>
+        <item name="android:textAllCaps">false</item>
+        <item name="iconTint">@color/cs_text_primary</item>
+    </style>
+
+    <style name="Widget.Clipper.Button.Danger" parent="Widget.Material3.Button.OutlinedButton">
+        <item name="backgroundTint">@color/cs_danger_soft</item>
+        <item name="strokeColor">@color/cs_danger</item>
+        <item name="strokeWidth">1dp</item>
+        <item name="android:textColor">@color/cs_danger</item>
+        <item name="cornerRadius">@dimen/cs_radius_sm</item>
+        <item name="android:textAllCaps">false</item>
+        <item name="iconTint">@color/cs_danger</item>
+    </style>
+
+    <style name="Widget.Clipper.TextInput" parent="Widget.Material3.TextInputLayout.OutlinedBox">
+        <item name="boxBackgroundColor">@color/cs_bg_canvas</item>
+        <item name="boxStrokeColor">@color/cs_border_strong</item>
+        <item name="boxCornerRadiusTopStart">@dimen/cs_radius_sm</item>
+        <item name="boxCornerRadiusTopEnd">@dimen/cs_radius_sm</item>
+        <item name="boxCornerRadiusBottomStart">@dimen/cs_radius_sm</item>
+        <item name="boxCornerRadiusBottomEnd">@dimen/cs_radius_sm</item>
+        <item name="hintTextColor">@color/cs_text_secondary</item>
+    </style>
+
+    <style name="TextAppearance.Clipper.Eyebrow" parent="TextAppearance.Material3.LabelSmall">
+        <item name="android:textColor">@color/cs_accent</item>
+        <item name="android:textSize">11sp</item>
+        <item name="android:textStyle">bold</item>
+        <item name="android:letterSpacing">0.14</item>
+        <item name="android:textAllCaps">true</item>
+    </style>
+
+    <style name="TextAppearance.Clipper.Heading" parent="TextAppearance.Material3.HeadlineMedium">
+        <item name="android:textColor">@color/cs_text_primary</item>
+        <item name="android:textSize">26sp</item>
+        <item name="android:textStyle">bold</item>
+        <item name="android:letterSpacing">-0.02</item>
+    </style>
+
+    <style name="TextAppearance.Clipper.Mono" parent="TextAppearance.Material3.BodySmall">
+        <item name="android:fontFamily">monospace</item>
+        <item name="android:fontFeatureSettings">tnum</item>
+        <item name="android:textColor">@color/cs_accent</item>
+    </style>
+
+    <style name="ThemeOverlay.Clipper.BottomSheet" parent="ThemeOverlay.Material3.BottomSheetDialog">
+        <item name="bottomSheetStyle">@style/Widget.Clipper.BottomSheet</item>
+    </style>
+
+    <style name="Widget.Clipper.BottomSheet" parent="Widget.Material3.BottomSheet">
+        <item name="backgroundTint">@color/cs_bg_sidebar</item>
+        <item name="shapeAppearanceOverlay">@style/Shape.Clipper.BottomSheet</item>
+    </style>
+
+    <style name="Shape.Clipper.BottomSheet" parent="">
+        <item name="cornerSizeTopLeft">@dimen/cs_radius_lg</item>
+        <item name="cornerSizeTopRight">@dimen/cs_radius_lg</item>
+        <item name="cornerSizeBottomLeft">0dp</item>
+        <item name="cornerSizeBottomRight">0dp</item>
+    </style>
+
+</resources>

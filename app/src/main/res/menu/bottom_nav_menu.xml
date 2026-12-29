@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<menu xmlns:android="http://schemas.android.com/apk/res/android">
+    <item
+        android:id="@+id/homeFragment"
+        android:icon="@drawable/ic_folder"
+        android:title="@string/nav_home" />
+    <item
+        android:id="@+id/batchFragment"
+        android:icon="@drawable/ic_scissors"
+        android:title="@string/nav_batch" />
+    <item
+        android:id="@+id/scriptToVideoFragment"
+        android:icon="@drawable/ic_clapperboard"
+        android:title="@string/nav_create" />
+    <item
+        android:id="@+id/studiosHubFragment"
+        android:icon="@drawable/ic_sparkles"
+        android:title="@string/nav_studios" />
+    <item
+        android:id="@+id/settingsFragment"
+        android:icon="@drawable/ic_settings"
+        android:title="@string/nav_settings" />
+</menu>

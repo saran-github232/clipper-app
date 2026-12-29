@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="utf-8"?>
+<androidx.core.widget.NestedScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="@color/cs_bg_canvas">
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="vertical"
+        android:padding="16dp">
+
+        <TextView
+            style="@style/TextAppearance.Clipper.Eyebrow"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="GENZ LABS · SUPPORT: GENZLABS2599@GMAIL.COM" />
+
+        <TextView
+            style="@style/TextAppearance.Clipper.Heading"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="Legal &amp; Privacy" />
+
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="12dp"
+            android:background="@drawable/bg_card"
+            android:lineSpacingExtra="4dp"
+            android:padding="14dp"
+            android:text="Privacy Policy\n\n• Local-First: All video, audio, and photo editing happens on your device.\n• Media leaves your device ONLY when you explicitly trigger optional BYOK Gemini/NVIDIA AI, Google Drive upload, or future Instagram publishing.\n• Advertising: Free builds display Google AdMob ads managed via Google UMP consent where required. AdMob may process Advertising ID and coarse diagnostic metrics.\n• Voice Studio Consent: Users must confirm ownership/permission; outputs embed ai_voice_replaced:true metadata.\n• Support &amp; Privacy Requests: genzlabs2599@gmail.com\n\nTerms &amp; License\nOriginal Clipper Studio code is Copyright (c) 2026 GenZ Labs under the MIT License. Third-party components (AndroidX Media3, Material Components, OkHttp, Unicode Emoji Data) retain their respective licenses."
+            android:textColor="@color/cs_text_secondary"
+            android:textSize="13sp" />
+    </LinearLayout>
+</androidx.core.widget.NestedScrollView>

@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <dimen name="cs_space_lg">24dp</dimen>
+    <dimen name="cs_space_xl">32dp</dimen>
+    <dimen name="cs_topbar_height">60dp</dimen>
+</resources>

@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <dimen name="cs_radius_sm">8dp</dimen>
+    <dimen name="cs_radius_md">12dp</dimen>
+    <dimen name="cs_radius_lg">16dp</dimen>
+    <dimen name="cs_radius_pill">999dp</dimen>
+
+    <dimen name="cs_space_xxs">2dp</dimen>
+    <dimen name="cs_space_xs">4dp</dimen>
+    <dimen name="cs_space_sm">8dp</dimen>
+    <dimen name="cs_space_md">12dp</dimen>
+    <dimen name="cs_space_lg">16dp</dimen>
+    <dimen name="cs_space_xl">24dp</dimen>
+    <dimen name="cs_space_2xl">32dp</dimen>
+
+    <dimen name="cs_touch_min">48dp</dimen>
+    <dimen name="cs_stroke_subtle">1dp</dimen>
+    <dimen name="cs_topbar_height">56dp</dimen>
+    <dimen name="cs_bottom_nav_height">68dp</dimen>
+    <dimen name="cs_banner_height">50dp</dimen>
+</resources>
