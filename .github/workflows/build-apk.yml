@@ -9,7 +9,7 @@ jobs:
   build:
     runs-on: ubuntu-latest
     permissions:
-      contents: read
+      contents: write
 
     steps:
       - name: Checkout repository
@@ -34,9 +34,27 @@ jobs:
       - name: Run unit tests & build debug APK
         run: gradle --no-daemon testDebugUnitTest assembleDebug --stacktrace
 
+      - name: Rename debug APK
+        run: cp app/build/outputs/apk/debug/app-debug.apk app/build/outputs/apk/debug/clipper-studio-debug.apk
+
       - name: Upload debug APK artifact
         uses: actions/upload-artifact@v4
         with:
           name: clipper-studio-debug-apk
-          path: app/build/outputs/apk/debug/app-debug.apk
+          path: app/build/outputs/apk/debug/clipper-studio-debug.apk
           if-no-files-found: error
+
+      - name: Publish debug APK to GitHub Releases
+        if: github.ref == 'refs/heads/main'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v2.0.0-debug
+          name: Clipper Studio v2.0.0 Debug APK
+          prerelease: true
+          make_latest: true
+          body: |
+            Verified debug APK built with Gradle 8.8 (`testDebugUnitTest` + `assembleDebug`).
+            - **Package:** `com.genzlabs.clipperstudio`
+            - **Min SDK:** Android 8.0 (API 26)
+            - **Target SDK:** Android 15 (API 35) — ready for **Vivo T3x 5G** (Android 14/15 Funtouch OS)
+          files: app/build/outputs/apk/debug/clipper-studio-debug.apk
